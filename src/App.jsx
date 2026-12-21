@@ -22,15 +22,11 @@ const menu = [
   ["Leave", CalendarDays], ["Advances", Wallet], ["Payroll", Wallet], ["Reports & Excel", FileSpreadsheet]
 ];
 const departments = [
-  "Management", "Kitchen", "Service", "Front Office", "Bar", "Housekeeping",
-  "Accounts", "Human Resources", "Security", "Maintenance", "Delivery"
+  "Management", "Kitchen", "Service", "Housekeeping",
+  "Accounts", "Human Resources", "Maintenance", "Marketing"
 ];
 const designations = [
-  "Restaurant Manager", "Assistant Manager", "Head Chef", "Sous Chef",
-  "Chef de Partie", "Commis Chef", "Kitchen Helper", "Captain", "Steward",
-  "Server", "Cashier", "Bartender", "Host / Hostess", "Housekeeping Attendant",
-  "HR Executive", "Accountant", "Security Guard", "Maintenance Technician",
-  "Delivery Executive"
+  "Restaurant Manager","Head Chef","Kitchen Helper","Server", "Cashier", "HR Executive", "Accountant", "Digital Marketing "
 ];
 const today = () => new Date().toISOString().slice(0,10);
 const currentMonth = () => new Date().toISOString().slice(0,7);
