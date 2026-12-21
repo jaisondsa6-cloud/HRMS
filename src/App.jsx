@@ -16,7 +16,7 @@ import { createId } from "./storage";
 import { advanceLedgerForMonth, availableAdvanceBalance } from "./advances";
 import { calculatePayroll, unpaidDaysFromAttendance } from "./payroll";
 
-const restaurant = import.meta.env.VITE_RESTAURANT_NAME || "Your Restaurant";
+const restaurant = import.meta.env.VITE_RESTAURANT_NAME || "KATTE BY COURTYARD";
 const menu = [
   ["Overview", LayoutDashboard], ["Employees", Users], ["Attendance", CalendarCheck],
   ["Leave", CalendarDays], ["Advances", Wallet], ["Payroll", Wallet], ["Reports & Excel", FileSpreadsheet]
@@ -352,7 +352,7 @@ export default function App() {
 
   return <div className="shell">
     <aside className={`sidebar ${mobileNav?"open":""}`}>
-      <div className="brand"><div className="brand-mark">R</div><div><b>{restaurant.toUpperCase()}</b><small>PEOPLE MANAGEMENT</small></div><button className="mobile-close" onClick={()=>setMobileNav(false)}><X/></button></div>
+      <div className="brand"><img className="brand-logo" src="/katte-logo.png" alt="Katte by Courtyard logo" /><div><b>{restaurant.toUpperCase()}</b><small>PEOPLE MANAGEMENT</small></div><button className="mobile-close" onClick={()=>setMobileNav(false)}><X/></button></div>
       <div className="branch"><span className="live-dot"/><div><b>{branchName}</b><small>{cloudProfile?.role} access</small></div><ChevronDown size={15}/></div>
       <div className="nav-caption">WORKSPACE</div>
       {visibleMenu.map(([label,Icon])=><button key={label} className={`nav-item ${page===label?"active":""}`} onClick={()=>{setPage(label);setMobileNav(false);}}><Icon size={18}/>{label}</button>)}
@@ -501,7 +501,7 @@ function Login({restaurant}) {
   }
 
   return <div className="login-page"><form className="login-card" onSubmit={submit}>
-    <div className="brand-mark big">R</div><div className="eyebrow">RESTAURANT HRMS</div><h1>{restaurant}</h1>
+    <img className="brand-logo big" src="/katte-logo.png" alt="Katte by Courtyard logo" /><div className="eyebrow">RESTAURANT HRMS</div><h1>{restaurant}</h1>
     <p>{mode==="sign-up"?"Create a Convex account. An administrator must assign your branch and role.":"Sign in to your HR management workspace."}</p>
     {notice&&<div className="warning" role="alert">{notice}</div>}
     <label>Email address<input type="email" autoComplete="username" required value={email} onChange={e=>setEmail(e.target.value)} disabled={pending}/></label>
