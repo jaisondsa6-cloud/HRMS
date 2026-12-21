@@ -550,10 +550,15 @@ function AttendanceCalendar({ employees, attendance, selectedDate, onSelectDate 
       .map(record => [`${record.employee_id}:${record.work_date}`, record])
   ), [attendance, month]);
   const selectedEmployee = employees.find(employee => employee.id === employeeId) || employees[0];
+  const selectedCalendarDate = calendar.days.includes(selectedDate) ? selectedDate : "";
 
   function recordFor(employee, day) {
     return recordsByDay.get(`${employee.id}:${day}`);
   }
+
+  const selectedDayStatuses = selectedEmployee && selectedCalendarDate
+    ? getShiftAttendanceStatuses(recordFor(selectedEmployee, selectedCalendarDate))
+    : null;
 
   function dayButton(day, statuses, className = "") {
     const morningLabel = attendanceStatusLabel(statuses.morning);
@@ -580,20 +585,23 @@ function AttendanceCalendar({ employees, attendance, selectedDate, onSelectDate 
       {view === "history" && <label className="field">Employee<select value={historyEmployeeId} onChange={event => setHistoryEmployeeId(event.target.value)}><option value="">All employees</option>{employees.map(employee => <option key={employee.id} value={employee.id}>{employee.employee_code} — {employee.first_name} {employee.last_name || ""}</option>)}</select></label>}
     </div>
     {view === "history" ? <AttendanceHistory employees={employees} employeeId={historyEmployeeId} /> : !employees.length ? <div className="empty">Add employees to view attendance calendars.</div> : view === "employee" ? <>
-      <div className="attendance-calendar-grid">
-        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(weekday => <div className="attendance-calendar-weekday" key={weekday}>{weekday}</div>)}
-        {Array.from({ length: calendar.firstWeekday }, (_, index) => <div className="attendance-calendar-blank" key={`blank-${index}`} />)}
-        {calendar.days.map(day => {
-          const statuses = getShiftAttendanceStatuses(recordFor(selectedEmployee, day));
-          const statusClass = status => `attendance-calendar-shift status-${status || "not-entered"}`;
-          return <button type="button" className={`attendance-calendar-date ${selectedDate === day ? "selected" : ""}`} key={day} onClick={() => onSelectDate(day)} aria-label={`${day}: morning ${attendanceStatusLabel(statuses.morning)}, evening ${attendanceStatusLabel(statuses.evening)}`}>
-            <span className="attendance-calendar-day-number">{Number(day.slice(-2))}</span>
-            <span className={statusClass(statuses.morning)} title={`Morning: ${attendanceStatusLabel(statuses.morning)}`}>M {shortAttendanceStatus(statuses.morning)}</span>
-            <span className={statusClass(statuses.evening)} title={`Evening: ${attendanceStatusLabel(statuses.evening)}`}>E {shortAttendanceStatus(statuses.evening)}</span>
-          </button>;
-        })}
+      <div className="attendance-day-list">
+        <label className="field">Day and attendance
+          <select value={selectedCalendarDate} onChange={event => onSelectDate(event.target.value)}>
+            <option value="" disabled>Select a day</option>
+            {calendar.days.map(day => {
+              const statuses = getShiftAttendanceStatuses(recordFor(selectedEmployee, day));
+              return <option key={day} value={day}>{day} · Morning: {attendanceStatusLabel(statuses.morning)} · Evening: {attendanceStatusLabel(statuses.evening)}</option>;
+            })}
+          </select>
+        </label>
+        {selectedDayStatuses && <div className="attendance-day-summary" aria-live="polite">
+          <strong>{selectedCalendarDate}</strong>
+          <span>Morning: {attendanceStatusLabel(selectedDayStatuses.morning)}</span>
+          <span>Evening: {attendanceStatusLabel(selectedDayStatuses.evening)}</span>
+        </div>}
       </div>
-      <p className="attendance-calendar-legend">M Morning · E Evening · P Present · A Absent · UL Unpaid leave · PL Paid leave · HD Half day · WO Weekly off · H Holiday · — Not entered</p>
+      <p className="attendance-calendar-legend">Choose a day to view its morning and evening attendance. Selecting a day also opens it in the daily register below.</p>
     </> : <div className="table-wrap attendance-team-wrap">
       <table className="attendance-team-table">
         <thead><tr><th>EMPLOYEE</th>{calendar.days.map(day => <th key={day}><button type="button" onClick={() => onSelectDate(day)} aria-label={`View ${day} in daily register`}>{Number(day.slice(-2))}</button></th>)}</tr></thead>
@@ -684,6 +692,16 @@ function AttendanceForm({ employees, attendance, date, onSave, onCancel }) {
     setEntries(current => ({ ...current, [employeeId]: { ...current[employeeId], [field]: value } }));
     setError("");
   }
+  function markAllPresent(shift) {
+    setEntries(current => ({
+      ...current,
+      ...Object.fromEntries(employees.map(employee => [
+        employee.id,
+        { ...current[employee.id], [shift.status]: "present" }
+      ]))
+    }));
+    setError("");
+  }
   function saveShift(shift) {
     if (!workDate) { setError("Select a work date before saving attendance."); return; }
     const marked = employees.filter(employee => entries[employee.id]?.[shift.status]);
@@ -702,6 +720,9 @@ function AttendanceForm({ employees, attendance, date, onSave, onCancel }) {
     </div>
     {employees.length ?
       <>
+        <div className="attendance-bulk-actions" aria-label="Bulk attendance actions">
+          {shifts.map(shift => <button type="button" className="btn secondary" key={shift.key} onClick={() => markAllPresent(shift)}>Mark all present — {shift.label}</button>)}
+        </div>
         <div className="table-wrap attendance-entry-wrap">
           <table className="attendance-entry-table">
             <thead>
