@@ -58,6 +58,12 @@ export function attendanceStatusLabel(status) {
   return STATUS_LABELS[status] || (status ? status.replaceAll("_", " ") : "Not entered");
 }
 
+export function matchesAttendanceFilter({ morning, evening }, filter) {
+  if (filter === "all") return true;
+  if (filter === "not_entered") return !morning || !evening;
+  return morning === filter || evening === filter;
+}
+
 export function attendanceDayTone({ morning, evening }) {
   const statuses = [morning, evening].filter(Boolean);
   if (!statuses.length) return "not-entered";

@@ -20,6 +20,7 @@ import {
   attendanceStatusLabel,
   getAttendanceCalendarMonth,
   getShiftAttendanceStatuses,
+  matchesAttendanceFilter,
   shortAttendanceStatus
 } from "./attendanceCalendar";
 
@@ -362,7 +363,14 @@ export default function App() {
   return <div className="shell">
     <aside className={`sidebar ${mobileNav ? "open" : ""}`}>
       <div className="brand"><img className="brand-logo" src="/katte-logo.png" alt="Katte by Courtyard logo" /><div><b>{restaurant.toUpperCase()}</b><small>PEOPLE MANAGEMENT</small></div><button className="mobile-close" onClick={() => setMobileNav(false)}><X /></button></div>
-      <div className="branch"><span className="live-dot" /><div><b>{branchName}</b><small>{cloudProfile?.role} access</small></div><ChevronDown size={15} /></div>
+      <details className="branch-dropdown">
+        <summary className="branch"><span className="live-dot" /><div><b>{branchName}</b><small>{cloudProfile?.role} access</small></div><ChevronDown size={15} /></summary>
+        <div className="branch-menu">
+          <div><small>Current branch</small><b>{branchName}</b></div>
+          <div><small>Access level</small><b>{cloudProfile?.role}</b></div>
+          <p>Your account is assigned to this branch.</p>
+        </div>
+      </details>
       <div className="nav-caption">WORKSPACE</div>
       {visibleMenu.map(([label, Icon]) => <button key={label} className={`nav-item ${page === label ? "active" : ""}`} onClick={() => { setPage(label); setMobileNav(false); }}><Icon size={18} />{label}</button>)}
       <div className="side-bottom"><div className="connection"><span className={online ? "online" : "offline"} />{online ? "Connected to Convex" : "Offline — saving disabled"}<small>Live cloud data</small></div><button className="nav-item" onClick={signOut}><LogOut size={17} />Sign out</button><div className="profile"><div className="avatar">HR</div><div><b>{cloudProfile?.full_name}</b><small>{cloudProfile?.role}</small></div></div></div>
@@ -543,6 +551,7 @@ function AttendanceCalendar({ employees, attendance, selectedDate, onSelectDate 
   const [view, setView] = useState("employee");
   const [employeeId, setEmployeeId] = useState("");
   const [historyEmployeeId, setHistoryEmployeeId] = useState("");
+  const [attendanceFilter, setAttendanceFilter] = useState("all");
   const calendar = useMemo(() => getAttendanceCalendarMonth(month), [month]);
   const recordsByDay = useMemo(() => new Map(
     attendance
@@ -550,12 +559,18 @@ function AttendanceCalendar({ employees, attendance, selectedDate, onSelectDate 
       .map(record => [`${record.employee_id}:${record.work_date}`, record])
   ), [attendance, month]);
   const selectedEmployee = employees.find(employee => employee.id === employeeId) || employees[0];
-  const selectedCalendarDate = calendar.days.includes(selectedDate) ? selectedDate : "";
 
   function recordFor(employee, day) {
     return recordsByDay.get(`${employee.id}:${day}`);
   }
 
+  const visibleCalendarDays = selectedEmployee
+    ? calendar.days.filter(day => matchesAttendanceFilter(
+      getShiftAttendanceStatuses(recordFor(selectedEmployee, day)),
+      attendanceFilter
+    ))
+    : [];
+  const selectedCalendarDate = visibleCalendarDays.includes(selectedDate) ? selectedDate : "";
   const selectedDayStatuses = selectedEmployee && selectedCalendarDate
     ? getShiftAttendanceStatuses(recordFor(selectedEmployee, selectedCalendarDate))
     : null;
@@ -586,13 +601,23 @@ function AttendanceCalendar({ employees, attendance, selectedDate, onSelectDate 
     </div>
     {view === "history" ? <AttendanceHistory employees={employees} employeeId={historyEmployeeId} /> : !employees.length ? <div className="empty">Add employees to view attendance calendars.</div> : view === "employee" ? <>
       <div className="attendance-day-list">
-        <label className="field">Day and attendance
+        <label className="field">Day
           <select value={selectedCalendarDate} onChange={event => onSelectDate(event.target.value)}>
-            <option value="" disabled>Select a day</option>
-            {calendar.days.map(day => {
-              const statuses = getShiftAttendanceStatuses(recordFor(selectedEmployee, day));
-              return <option key={day} value={day}>{day} · Morning: {attendanceStatusLabel(statuses.morning)} · Evening: {attendanceStatusLabel(statuses.evening)}</option>;
-            })}
+            <option value="" disabled>{visibleCalendarDays.length ? "Select a day" : "No days match this status"}</option>
+            {visibleCalendarDays.map(day => <option key={day} value={day}>{day}</option>)}
+          </select>
+        </label>
+        <label className="field">Attendance
+          <select value={attendanceFilter} onChange={event => setAttendanceFilter(event.target.value)}>
+            <option value="all">All statuses</option>
+            <option value="present">Present</option>
+            <option value="absent">Absent</option>
+            <option value="half_day">Half day</option>
+            <option value="paid_leave">Paid leave</option>
+            <option value="unpaid_leave">Unpaid leave</option>
+            <option value="weekly_off">Weekly off</option>
+            <option value="holiday">Holiday</option>
+            <option value="not_entered">Not entered</option>
           </select>
         </label>
         {selectedDayStatuses && <div className="attendance-day-summary" aria-live="polite">

@@ -14,10 +14,10 @@
 .attendance-entry-wrap{max-height:52vh;border:1px solid var(--line);border-radius:7px}
 .attendance-entry-table{min-width:1120px}
 .attendance-day-list{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap}
-.attendance-day-list>.field{width:min(100%,520px);margin:0}
+.attendance-day-list>.field{flex:1 1 240px;max-width:420px;margin:0}
 .attendance-day-summary{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line);border-radius:7px;background:#20221e;color:#c6c8bf;font-size:10px}
 .attendance-day-summary strong{color:#eee}
-@media(max-width:700px){.attendance-day-list{align-items:stretch;flex-direction:column;gap:10px}.attendance-day-list>.field{width:100%}.attendance-day-summary{gap:8px}}
+@media(max-width:700px){.attendance-day-list{align-items:stretch;flex-direction:column;gap:10px}.attendance-day-list>.field{width:100%;max-width:none}.attendance-day-summary{gap:8px}}
 .attendance-entry-table th,.attendance-entry-table td{padding:8px 7px;vertical-align:middle}
 .attendance-entry-table thead{position:sticky;top:0;background:#1d1f1b;z-index:1}
 .attendance-entry-table thead tr:first-child th{text-align:center;color:#e4d28e;font-size:9px}
@@ -28,6 +28,17 @@
 .attendance-status-controls .attendance-choice{display:flex;align-items:center;gap:4px;white-space:nowrap;color:#c4c6bb;font-size:9px}
 .attendance-status-controls select{grid-column:1/-1}
 .attendance-bulk-actions{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.branch-dropdown{position:relative;margin-bottom:25px}
+.branch-dropdown .branch{width:100%;margin-bottom:0;list-style:none;cursor:pointer}
+.branch-dropdown>summary::-webkit-details-marker{display:none}
+.branch-dropdown .branch>svg{transition:transform .15s}
+.branch-dropdown[open] .branch>svg{transform:rotate(180deg)}
+.branch-menu{margin-top:7px;padding:10px 12px;background:#20221e;border:1px solid #34362e;border-radius:8px}
+.branch-menu div+div{margin-top:9px}
+.branch-menu small,.branch-menu b{display:block}
+.branch-menu small{font-size:9px;color:var(--muted)}
+.branch-menu b{font-size:10px;margin-top:3px}
+.branch-menu p{font-size:9px;line-height:1.4;color:var(--muted);margin:10px 0 0}
 .attendance-save-hint{font-size:9px;color:var(--muted);margin:14px 0 7px}
 .attendance-save-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin:0 0 13px}
 .attendance-choice input{width:14px;height:14px;margin:0;accent-color:var(--gold);flex-shrink:0}
