@@ -8,6 +8,7 @@ import {
   requireProfile,
 } from "./authz";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 
 const attendanceStatus = v.union(
@@ -77,13 +78,13 @@ export const getWorkspace = query({
         .take(maxWorkspaceRows + 1),
       ctx.db.query("attendanceRecords")
         .withIndex("by_branch", (q) => q.eq("branchId", profile.branch_id))
-        .take(maxWorkspaceRows + 1),
+        .order("desc")
+        .take(maxWorkspaceRows),
       ctx.db.query("leaveRecords")
         .withIndex("by_branch", (q) => q.eq("branchId", profile.branch_id))
         .take(maxWorkspaceRows + 1),
     ]);
     assertWorkspaceSize(employeeDocs, "employees");
-    assertWorkspaceSize(attendanceDocs, "attendance");
     assertWorkspaceSize(leaveDocs, "leave");
     const employeeRows = employeeDocs.map((employee) => projectEmployeeForRole(profile.role, employee));
     const attendanceRows = attendanceDocs.map(({ _id, _creationTime, branchId, ...row }) => row);
@@ -127,6 +128,33 @@ export const getWorkspace = query({
       advances: advanceDocs.map(({ _id, _creationTime, branchId, ...row }) => row),
       advanceRecoveries: recoveryDocs.map(({ _id, _creationTime, branchId, ...row }) => row),
       historicalPayroll: historyDocs.map(({ _id, _creationTime, branchId, ...row }) => row),
+    };
+  },
+});
+
+export const getAttendanceHistory = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    employeeId: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { profile } = await requireProfile(ctx, attendanceRoles);
+    const employeeId = args.employeeId;
+    const page = employeeId
+      ? await ctx.db.query("attendanceRecords")
+        .withIndex("by_branch_employee_date", (q) =>
+          q.eq("branchId", profile.branch_id).eq("employee_id", employeeId),
+        )
+        .order("desc")
+        .paginate(args.paginationOpts)
+      : await ctx.db.query("attendanceRecords")
+        .withIndex("by_branch_work_date", (q) => q.eq("branchId", profile.branch_id))
+        .order("desc")
+        .paginate(args.paginationOpts);
+
+    return {
+      ...page,
+      page: page.page.map(({ _id, _creationTime, branchId, ...record }) => record),
     };
   },
 });

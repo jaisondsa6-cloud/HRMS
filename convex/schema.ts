@@ -68,7 +68,8 @@ export default defineSchema({
   })
     .index("by_branch", ["branchId"])
     .index("by_branch_id", ["branchId", "id"])
-    .index("by_branch_employee_date", ["branchId", "employee_id", "work_date"]),
+    .index("by_branch_employee_date", ["branchId", "employee_id", "work_date"])
+    .index("by_branch_work_date", ["branchId", "work_date"]),
   leaveRecords: defineTable({
     id: v.string(),
     branchId: v.id("branches"),

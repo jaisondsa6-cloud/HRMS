@@ -5,7 +5,7 @@ Dark charcoal + gold React application for a restaurant HR and payroll workflow.
 ## Included modules
 - Overview dashboard
 - Employee master: add, edit, search
-- Roster-based attendance entry with separate morning (7:30 AM–11:00 AM) and evening (4:30 PM–9:00 PM) statuses, times and notes
+- Roster-based attendance entry with separate morning (7:30 AM–11:00 AM) and evening (4:30 PM–9:00 PM) statuses, monthly employee and team calendars, and paginated all-time attendance history
 - Leave register: create, approve, reject
 - Employee advances: record advances, view outstanding balances, and enter monthly payroll recoveries
 - Payroll preview using calendar days in the selected month
@@ -53,7 +53,7 @@ The current payroll preview derives unpaid days from morning and evening attenda
 ## Important limitations before production
 This is a substantial runnable starter, not a certified production payroll product or a deployed service. Before using real employee records, complete:
 - In-app account/branch provisioning and verified email or MFA; account-to-profile assignment is currently manual and usernames are not email-verified
-- Pagination for branches exceeding the current 1,000-row workspace limit
+- The main workspace loads up to 1,000 records per table; Attendance History is paginated to show all attendance, while the daily register, monthly calendars, payroll, and Excel export use the 1,000 most recent attendance records. Other large tables still need pagination.
 - Attendance/leave conflict handling and a complete manager approval workflow
 - Salary history and mid-month proration
 - Indian statutory payroll rules as applicable (PF, ESI, Professional Tax, TDS etc.)

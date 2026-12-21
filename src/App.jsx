@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useConvexAuth } from "convex/react";
+import { useMutation, usePaginatedQuery, useQuery, useConvexAuth } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import {
   useSignInWithUsernamePassword,
@@ -15,6 +15,13 @@ import {
 import { createId } from "./storage";
 import { advanceLedgerForMonth, availableAdvanceBalance } from "./advances";
 import { calculatePayroll, unpaidDaysFromAttendance } from "./payroll";
+import {
+  attendanceDayTone,
+  attendanceStatusLabel,
+  getAttendanceCalendarMonth,
+  getShiftAttendanceStatuses,
+  shortAttendanceStatus
+} from "./attendanceCalendar";
 
 const restaurant = import.meta.env.VITE_RESTAURANT_NAME || "KATTE BY COURTYARD";
 const menu = [
@@ -363,6 +370,7 @@ export default function App() {
       <div className="content">
         <div className="page-head"><div><div className="eyebrow">RESTAURANT OPERATIONS / {page.toUpperCase()}</div><h1>{page==="Overview"?"Workforce overview":page}</h1><p>{page==="Overview"?"Manage your people, attendance and payroll in one place.":`Manage ${page.toLowerCase()} records and workflows.`}</p></div><div className="head-actions">{!isManager&&<button className="btn secondary" onClick={downloadExcel}><Download size={16}/> Excel export</button>}{page==="Employees"&&!isManager&&<button className="btn primary" onClick={()=>{setEditing(null);setModal("employee");}}><Plus size={16}/> Add employee</button>}{page==="Attendance"&&<button className="btn primary" onClick={()=>setModal("attendance")}><Plus size={16}/> Enter attendance</button>}{page==="Leave"&&<button className="btn primary" onClick={()=>setModal("leave")}><Plus size={16}/> Add leave</button>}{page==="Advances"&&<button className="btn primary" onClick={()=>setModal("advance")}><Plus size={16}/> Give advance</button>}</div></div>
         {notice&&<div className="notice"><AlertCircle size={16}/><span>{notice}</span><button onClick={()=>setNotice("")}>×</button></div>}
+        {page === "Attendance" && <AttendanceCalendar employees={employees} attendance={attendance} selectedDate={date} onSelectDate={setDate} />}
         {page==="Overview"&&<><div className="stats">
           <Stat label="Active employees" value={employees.filter(e=>e.status==="active").length} icon={Users} foot="Employee register"/>
           <Stat label="Morning present" value={morningStats.present} icon={CalendarCheck} foot={`${date} attendance`}/>
@@ -527,6 +535,115 @@ function shiftAttendanceStats(records,employeeCount,shift){
     recorded:statuses.length,
     notEntered:Math.max(0,employeeCount-statuses.length)
   };
+}
+function AttendanceCalendar({ employees, attendance, selectedDate, onSelectDate }) {
+  const [month, setMonth] = useState(currentMonth());
+  const [view, setView] = useState("employee");
+  const [employeeId, setEmployeeId] = useState("");
+  const [historyEmployeeId, setHistoryEmployeeId] = useState("");
+  const calendar = useMemo(() => getAttendanceCalendarMonth(month), [month]);
+  const recordsByDay = useMemo(() => new Map(
+    attendance
+      .filter(record => record.work_date?.startsWith(`${month}-`))
+      .map(record => [`${record.employee_id}:${record.work_date}`, record])
+  ), [attendance, month]);
+  const selectedEmployee = employees.find(employee => employee.id === employeeId) || employees[0];
+
+  function recordFor(employee, day) {
+    return recordsByDay.get(`${employee.id}:${day}`);
+  }
+
+  function dayButton(day, statuses, className = "") {
+    const morningLabel = attendanceStatusLabel(statuses.morning);
+    const eveningLabel = attendanceStatusLabel(statuses.evening);
+    return <button
+      type="button"
+      className={className}
+      title={`${day}: Morning ${morningLabel}; evening ${eveningLabel}`}
+      aria-label={`${day}: morning ${morningLabel}, evening ${eveningLabel}`}
+      onClick={() => onSelectDate(day)}
+    >{shortAttendanceStatus(statuses.morning)}<span>/</span>{shortAttendanceStatus(statuses.evening)}</button>;
+  }
+
+  return <section className="panel attendance-calendar-panel">
+    <PanelHead title={view === "history" ? "Attendance history" : "Monthly attendance calendar"} sub={view === "history" ? "Browse all recorded attendance, newest first." : "Review an employee’s shifts or compare the whole team. Select a date to view the daily register below."} />
+    <div className="attendance-calendar-toolbar">
+      {view !== "history" && <label className="field">Month<input type="month" value={month} onChange={event => setMonth(event.target.value)} /></label>}
+      <div className="attendance-calendar-tabs" role="group" aria-label="Calendar view">
+        <button type="button" className={`btn ${view === "employee" ? "primary" : "secondary"}`} aria-pressed={view === "employee"} onClick={() => setView("employee")}>By employee</button>
+        <button type="button" className={`btn ${view === "team" ? "primary" : "secondary"}`} aria-pressed={view === "team"} onClick={() => setView("team")}>Whole team</button>
+        <button type="button" className={`btn ${view === "history" ? "primary" : "secondary"}`} aria-pressed={view === "history"} onClick={() => setView("history")}>History</button>
+      </div>
+      {view === "employee" && <label className="field">Employee<select value={selectedEmployee?.id || ""} onChange={event => setEmployeeId(event.target.value)} disabled={!employees.length}><option value="">Select employee</option>{employees.map(employee => <option key={employee.id} value={employee.id}>{employee.employee_code} — {employee.first_name} {employee.last_name || ""}</option>)}</select></label>}
+      {view === "history" && <label className="field">Employee<select value={historyEmployeeId} onChange={event => setHistoryEmployeeId(event.target.value)}><option value="">All employees</option>{employees.map(employee => <option key={employee.id} value={employee.id}>{employee.employee_code} — {employee.first_name} {employee.last_name || ""}</option>)}</select></label>}
+    </div>
+    {view === "history" ? <AttendanceHistory employees={employees} employeeId={historyEmployeeId} /> : !employees.length ? <div className="empty">Add employees to view attendance calendars.</div> : view === "employee" ? <>
+      <div className="attendance-calendar-grid">
+        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(weekday => <div className="attendance-calendar-weekday" key={weekday}>{weekday}</div>)}
+        {Array.from({ length: calendar.firstWeekday }, (_, index) => <div className="attendance-calendar-blank" key={`blank-${index}`} />)}
+        {calendar.days.map(day => {
+          const statuses = getShiftAttendanceStatuses(recordFor(selectedEmployee, day));
+          const statusClass = status => `attendance-calendar-shift status-${status || "not-entered"}`;
+          return <button type="button" className={`attendance-calendar-date ${selectedDate === day ? "selected" : ""}`} key={day} onClick={() => onSelectDate(day)} aria-label={`${day}: morning ${attendanceStatusLabel(statuses.morning)}, evening ${attendanceStatusLabel(statuses.evening)}`}>
+            <span className="attendance-calendar-day-number">{Number(day.slice(-2))}</span>
+            <span className={statusClass(statuses.morning)} title={`Morning: ${attendanceStatusLabel(statuses.morning)}`}>M {shortAttendanceStatus(statuses.morning)}</span>
+            <span className={statusClass(statuses.evening)} title={`Evening: ${attendanceStatusLabel(statuses.evening)}`}>E {shortAttendanceStatus(statuses.evening)}</span>
+          </button>;
+        })}
+      </div>
+      <p className="attendance-calendar-legend">M Morning · E Evening · P Present · A Absent · UL Unpaid leave · PL Paid leave · HD Half day · WO Weekly off · H Holiday · — Not entered</p>
+    </> : <div className="table-wrap attendance-team-wrap">
+      <table className="attendance-team-table">
+        <thead><tr><th>EMPLOYEE</th>{calendar.days.map(day => <th key={day}><button type="button" onClick={() => onSelectDate(day)} aria-label={`View ${day} in daily register`}>{Number(day.slice(-2))}</button></th>)}</tr></thead>
+        <tbody>{employees.map(employee => <tr key={employee.id}>
+          <td><Person e={employee} /></td>
+          {calendar.days.map(day => {
+            const statuses = getShiftAttendanceStatuses(recordFor(employee, day));
+            const tone = attendanceDayTone(statuses);
+            return <td key={day}>{dayButton(day, statuses, `attendance-team-day tone-${tone} ${selectedDate === day ? "selected" : ""}`)}</td>;
+          })}
+        </tr>)}</tbody>
+      </table>
+      <p className="attendance-calendar-legend">Each cell shows morning/evening status. Select any cell to open that date in the daily register.</p>
+    </div>}
+  </section>;
+}
+function AttendanceHistory({ employees, employeeId }) {
+  const queryArgs = employeeId ? { employeeId } : {};
+  const { results, status, loadMore } = usePaginatedQuery(
+    api.hrms.getAttendanceHistory,
+    queryArgs,
+    { initialNumItems: 25 }
+  );
+  const employeesById = useMemo(() => new Map(employees.map(employee => [employee.id, employee])), [employees]);
+
+  return <>
+    {status === "LoadingFirstPage" ? <div className="empty">Loading attendance history…</div> : <>
+      <div className="table-tools attendance-history-summary"><span>{results.length} attendance records loaded{status === "Exhausted" ? " — entire history shown" : ""}</span></div>
+      <div className="table-wrap">
+        <table className="attendance-history-table">
+          <thead><tr><th>DATE</th><th>EMPLOYEE</th><th>MORNING</th><th>MORNING IN</th><th>MORNING OUT</th><th>EVENING</th><th>EVENING IN</th><th>EVENING OUT</th><th>NOTES</th></tr></thead>
+          <tbody>{results.map(record => {
+            const statuses = getShiftAttendanceStatuses(record);
+            const employee = employeesById.get(record.employee_id);
+            return <tr key={record.id}>
+              <td>{record.work_date}</td>
+              <td>{employee ? <Person e={employee} /> : <div className="person"><div className="avatar small">?</div><div><b>{record.employee_name || "Former employee"}</b><small>{record.employee_code}</small></div></div>}</td>
+              <td><span className={`pill ${statuses.morning || "pending"}`}>{attendanceStatusLabel(statuses.morning)}</span></td>
+              <td>{record.check_in || "—"}</td>
+              <td>{record.check_out || "—"}</td>
+              <td><span className={`pill ${statuses.evening || "pending"}`}>{attendanceStatusLabel(statuses.evening)}</span></td>
+              <td>{record.evening_check_in || "—"}</td>
+              <td>{record.evening_check_out || "—"}</td>
+              <td>{record.notes || "—"}</td>
+            </tr>;
+          })}</tbody>
+        </table>
+        {!results.length && <div className="empty">No attendance records found.</div>}
+      </div>
+      {status === "CanLoadMore" || status === "LoadingMore" ? <div className="attendance-history-more"><button className="btn secondary" disabled={status === "LoadingMore"} onClick={() => loadMore(25)}>{status === "LoadingMore" ? "Loading…" : "Load more"}</button></div> : null}
+    </>}
+  </>;
 }
 function ShiftDashboardCard({title,hours,stats,onOpen}){
   return <section className="panel shift-dashboard-card">
