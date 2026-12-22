@@ -7,26 +7,25 @@
 @media(max-width:700px){.attendance-calendar-toolbar{align-items:stretch;flex-direction:column;gap:10px}.attendance-calendar-toolbar .field{width:100%}.attendance-calendar-tabs{padding:0}.attendance-calendar-tabs .btn{flex:1}.attendance-calendar-date{min-height:72px;padding:5px 3px;gap:4px}.attendance-calendar-grid{gap:4px}.attendance-team-table th:first-child,.attendance-team-table td:first-child{min-width:140px}}
 .attendance-history-table td{vertical-align:middle}.attendance-history-summary{margin:0 0 8px}.attendance-history-more{display:flex;justify-content:center;padding-top:14px}
 .brand-logo{width:48px;height:48px;display:block;object-fit:contain;flex-shrink:0;border-radius:8px}.brand-logo.big{width:96px;height:96px;margin-bottom:23px}
-.attendance-modal{width:min(1250px,100%)}
-.attendance-controls{display:flex;align-items:flex-end;gap:18px;margin-bottom:12px}
-.attendance-controls .field{width:210px;flex-shrink:0;margin:0}
+.attendance-modal{width:min(760px,100%)}
+.attendance-controls{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.attendance-controls .field{width:190px;flex-shrink:0;margin:0}
 .attendance-controls p{font-size:10px;color:var(--muted);margin:0 0 10px}
-.attendance-entry-wrap{max-height:52vh;border:1px solid var(--line);border-radius:7px}
-.attendance-entry-table{min-width:1120px}
+.attendance-entry-list{max-height:52vh;overflow-y:auto;border:1px solid var(--line);border-radius:7px}
+.attendance-entry-row{padding:10px;border-bottom:1px solid var(--line)}
+.attendance-entry-row:last-child{border-bottom:0}
+.attendance-entry-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,220px);align-items:center;gap:12px}
+.attendance-entry-main .person{min-width:0}
+.attendance-entry-status{display:block;color:var(--muted);font-size:9px}
+.attendance-entry-status select,.attendance-entry-details input{display:block;width:100%;min-width:0;margin-top:5px;background:#252720;border:1px solid #414439;border-radius:5px;padding:8px;color:#eee;font-size:11px}
+.attendance-entry-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:9px 0 0 39px}
+.attendance-entry-details label{min-width:0;color:var(--muted);font-size:9px}
+.attendance-entry-notes{grid-column:1/-1}
 .attendance-day-list{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap}
 .attendance-day-list>.field{flex:1 1 240px;max-width:420px;margin:0}
 .attendance-day-summary{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line);border-radius:7px;background:#20221e;color:#c6c8bf;font-size:10px}
 .attendance-day-summary strong{color:#eee}
 @media(max-width:700px){.attendance-day-list{align-items:stretch;flex-direction:column;gap:10px}.attendance-day-list>.field{width:100%;max-width:none}.attendance-day-summary{gap:8px}}
-.attendance-entry-table th,.attendance-entry-table td{padding:8px 7px;vertical-align:middle}
-.attendance-entry-table thead{position:sticky;top:0;background:#1d1f1b;z-index:1}
-.attendance-entry-table thead tr:first-child th{text-align:center;color:#e4d28e;font-size:9px}
-.attendance-entry-table thead th span{display:block;margin-top:3px;color:var(--muted);font-size:8px;letter-spacing:0;font-weight:400}
-.attendance-entry-table td:first-child{min-width:155px}
-.attendance-entry-table input,.attendance-status-controls select{width:100%;min-width:0;margin:0;background:#252720;border:1px solid #414439;border-radius:5px;padding:7px;color:#eee;font-size:9px}
-.attendance-status-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
-.attendance-status-controls .attendance-choice{display:flex;align-items:center;gap:4px;white-space:nowrap;color:#c4c6bb;font-size:9px}
-.attendance-status-controls select{grid-column:1/-1}
 .attendance-bulk-actions{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
 .branch-dropdown{position:relative;margin-bottom:25px}
 .branch-dropdown .branch{width:100%;margin-bottom:0;list-style:none;cursor:pointer}
@@ -41,8 +40,7 @@
 .branch-menu p{font-size:9px;line-height:1.4;color:var(--muted);margin:10px 0 0}
 .attendance-save-hint{font-size:9px;color:var(--muted);margin:14px 0 7px}
 .attendance-save-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin:0 0 13px}
-.attendance-choice input{width:14px;height:14px;margin:0;accent-color:var(--gold);flex-shrink:0}
-@media(max-width:700px){.attendance-controls{align-items:stretch;flex-direction:column;gap:8px}.attendance-controls .field{width:100%}.attendance-controls p{margin:0}.attendance-modal{padding:15px}.attendance-entry-wrap{max-height:48vh}.attendance-save-actions{align-items:stretch;flex-direction:column}.attendance-save-actions .btn{width:100%}}
+@media(max-width:700px){.attendance-controls{align-items:stretch;flex-direction:column;gap:8px}.attendance-controls .field{width:100%}.attendance-controls p{margin:0}.attendance-modal{padding:15px}.attendance-entry-list{max-height:52vh}.attendance-entry-main{grid-template-columns:minmax(0,1fr) minmax(125px,42%);gap:8px}.attendance-entry-details{margin-left:0}.attendance-save-actions{align-items:stretch;flex-direction:column}.attendance-save-actions .btn{width:100%}}
 .shift-dashboard-controls{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin:6px 0 13px}
 .shift-dashboard-controls h2{font:700 14px Manrope;margin:7px 0 4px}
 .shift-dashboard-controls p{font-size:10px;color:var(--muted);margin:0}

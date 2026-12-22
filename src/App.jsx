@@ -698,6 +698,12 @@ function EmployeeTable({ rows, onEdit, showSalary = true }) { return <div classN
 function Modal({ title, close, children, className = "" }) { return <div className="backdrop" onMouseDown={close}><div className={`modal ${className}`} onMouseDown={e => e.stopPropagation()}><div className="modal-head"><h2>{title}</h2><button className="close-btn" onClick={close}><X /></button></div>{children}</div></div> }
 function AttendanceForm({ employees, attendance, date, onSave, onCancel }) {
   const [workDate, setWorkDate] = useState(date);
+  const shifts = [
+    { key: "morning", label: "Morning shift", hours: "7:30 AM–11:00 AM", status: "morning_status", checkIn: "morning_check_in", checkOut: "morning_check_out" },
+    { key: "evening", label: "Evening shift", hours: "4:30 PM–9:00 PM", status: "evening_status", checkIn: "evening_check_in", checkOut: "evening_check_out" }
+  ];
+  const [selectedShiftKey, setSelectedShiftKey] = useState("morning");
+  const selectedShift = shifts.find(shift => shift.key === selectedShiftKey);
   const buildEntries = selectedDate => Object.fromEntries(employees.map(employee => {
     const record = attendance.find(item => item.employee_id === employee.id && item.work_date === selectedDate);
     const legacyStatus = record && !record.morning_status && !record.evening_status ? record.status || "" : "";
@@ -734,65 +740,53 @@ function AttendanceForm({ employees, attendance, date, onSave, onCancel }) {
     setError("");
     onSave(entries, workDate, shift);
   }
-  const shifts = [
-    { key: "morning", label: "Morning shift", hours: "7:30 AM–11:00 AM", status: "morning_status", checkIn: "morning_check_in", checkOut: "morning_check_out" },
-    { key: "evening", label: "Evening shift", hours: "4:30 PM–9:00 PM", status: "evening_status", checkIn: "evening_check_in", checkOut: "evening_check_out" }
-  ];
+  const markedCount = employees.filter(employee => entries[employee.id]?.[selectedShift.status]).length;
   return <div>
     <div className="attendance-controls">
       <label className="field">Work date<input type="date" value={workDate} onChange={e => { setWorkDate(e.target.value); setEntries(buildEntries(e.target.value)); setError(""); }} /></label>
-      <p>Set attendance separately for each shift. Default times: Morning 7:30 AM–11:00 AM; Evening 4:30 PM–9:00 PM.</p>
+      <label className="field">Shift
+        <select value={selectedShiftKey} onChange={event => setSelectedShiftKey(event.target.value)}>
+          {shifts.map(shift => <option value={shift.key} key={shift.key}>{shift.label}</option>)}
+        </select>
+      </label>
+      <p>{selectedShift.label} · {selectedShift.hours}</p>
     </div>
     {employees.length ?
       <>
         <div className="attendance-bulk-actions" aria-label="Bulk attendance actions">
-          {shifts.map(shift => <button type="button" className="btn secondary" key={shift.key} onClick={() => markAllPresent(shift)}>Mark all present — {shift.label}</button>)}
+          <button type="button" className="btn secondary" onClick={() => markAllPresent(selectedShift)}>Mark all present — {selectedShift.label}</button>
         </div>
-        <div className="table-wrap attendance-entry-wrap">
-          <table className="attendance-entry-table">
-            <thead>
-              <tr>
-                <th rowSpan="2">Employee</th>
-                {shifts.map(shift => <th key={shift.key} colSpan="3">{shift.label}<span>{shift.hours}</span></th>)}
-                <th rowSpan="2">Daily notes</th>
-              </tr>
-              <tr>
-                {shifts.map(shift => <React.Fragment key={shift.key}><th>Status</th><th>Check-in</th><th>Check-out</th></React.Fragment>)}
-              </tr>
-            </thead>
-            <tbody>
-              {employees.map(employee => {
-                const entry = entries[employee.id] || {};
-                return <tr key={employee.id}>
-                  <td><Person e={employee} /></td>
-                  {shifts.map(shift => {
-                    const status = entry[shift.status] || "";
-                    const otherStatus = ["half_day", "paid_leave", "unpaid_leave", "weekly_off", "holiday"].includes(status) ? status : "";
-                    return <React.Fragment key={shift.key}>
-                      <td>
-                        <div className="attendance-status-controls">
-                          <label className="attendance-choice"><input type="checkbox" aria-label={`Mark ${employee.first_name} ${employee.last_name || ""} present for ${shift.label}`} checked={status === "present"} onChange={e => updateEntry(employee.id, shift.status, e.target.checked ? "present" : "")} /><span>Present</span></label>
-                          <label className="attendance-choice"><input type="checkbox" aria-label={`Mark ${employee.first_name} ${employee.last_name || ""} absent for ${shift.label}`} checked={status === "absent"} onChange={e => updateEntry(employee.id, shift.status, e.target.checked ? "absent" : "")} /><span>Absent</span></label>
-                          <select aria-label={`Other status for ${employee.first_name} ${employee.last_name || ""} in ${shift.label}`} value={otherStatus} onChange={e => updateEntry(employee.id, shift.status, e.target.value)}><option value="">Other status</option><option value="half_day">Half day</option><option value="paid_leave">Paid leave</option><option value="unpaid_leave">Unpaid leave</option><option value="weekly_off">Weekly off</option><option value="holiday">Holiday</option></select>
-                        </div>
-                      </td>
-                      <td><input type="time" aria-label={`${shift.label} check-in for ${employee.first_name} ${employee.last_name || ""}`} value={entry[shift.checkIn] || ""} onChange={e => updateEntry(employee.id, shift.checkIn, e.target.value)} /></td>
-                      <td><input type="time" aria-label={`${shift.label} check-out for ${employee.first_name} ${employee.last_name || ""}`} value={entry[shift.checkOut] || ""} onChange={e => updateEntry(employee.id, shift.checkOut, e.target.value)} /></td>
-                    </React.Fragment>;
-                  })}
-                  <td><input type="text" aria-label={`Attendance notes for ${employee.first_name} ${employee.last_name || ""}`} placeholder="Optional" value={entry.notes || ""} onChange={e => updateEntry(employee.id, "notes", e.target.value)} /></td>
-                </tr>;
-              })}
-            </tbody>
-          </table>
+        <div className="attendance-entry-list" aria-label={`${selectedShift.label} employee attendance`}>
+          {employees.map(employee => {
+            const entry = entries[employee.id] || {};
+            return <article className="attendance-entry-row" key={employee.id}>
+              <div className="attendance-entry-main">
+                <Person e={employee} />
+                <label className="attendance-entry-status">Attendance
+                  <select aria-label={`${selectedShift.label} attendance for ${employee.first_name} ${employee.last_name || ""}`} value={entry[selectedShift.status] || ""} onChange={event => updateEntry(employee.id, selectedShift.status, event.target.value)}>
+                    <option value="">Not entered</option>
+                    <option value="present">Present</option>
+                    <option value="absent">Absent</option>
+                    <option value="half_day">Half day</option>
+                    <option value="paid_leave">Paid leave</option>
+                    <option value="unpaid_leave">Unpaid leave</option>
+                    <option value="weekly_off">Weekly off</option>
+                    <option value="holiday">Holiday</option>
+                  </select>
+                </label>
+              </div>
+              <div className="attendance-entry-details">
+                <label>Check-in<input type="time" aria-label={`${selectedShift.label} check-in for ${employee.first_name} ${employee.last_name || ""}`} value={entry[selectedShift.checkIn] || ""} onChange={event => updateEntry(employee.id, selectedShift.checkIn, event.target.value)} /></label>
+                <label>Check-out<input type="time" aria-label={`${selectedShift.label} check-out for ${employee.first_name} ${employee.last_name || ""}`} value={entry[selectedShift.checkOut] || ""} onChange={event => updateEntry(employee.id, selectedShift.checkOut, event.target.value)} /></label>
+                <label className="attendance-entry-notes">Notes<input type="text" aria-label={`Attendance notes for ${employee.first_name} ${employee.last_name || ""}`} placeholder="Optional" value={entry.notes || ""} onChange={event => updateEntry(employee.id, "notes", event.target.value)} /></label>
+              </div>
+            </article>;
+          })}
         </div>
         {error && <div className="warning" role="alert">{error}</div>}
         <p className="attendance-save-hint">Only employees with a selected status are saved. Unmarked employees remain unentered.</p>
         <div className="attendance-save-actions">
-          {shifts.map(shift => {
-            const markedCount = employees.filter(employee => entries[employee.id]?.[shift.status]).length;
-            return <button type="button" className="btn primary" key={shift.key} onClick={() => saveShift(shift)}><Save size={15} /> Save {shift.label} ({markedCount})</button>;
-          })}
+          <button type="button" className="btn primary" onClick={() => saveShift(selectedShift)}><Save size={15} /> Save {selectedShift.label} ({markedCount})</button>
         </div>
       </> : <div className="empty">Add employees before entering attendance.</div>
     }
