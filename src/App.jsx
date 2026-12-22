@@ -854,7 +854,6 @@ function Modal({ title, close, children, className = "" }) { return <div classNa
 function AttendanceForm({ employees, attendance, date, initialDepartment, onSave, onCancel }) {
   const [workDate, setWorkDate] = useState(date);
   const [selectedDepartment, setSelectedDepartment] = useState(initialDepartment);
-  const [selectedEmployeeIds, setSelectedEmployeeIds] = useState([]);
   const departmentOptions = [...new Set(employees.map(employee => employee.department?.trim()).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b));
   const visibleEmployees = employees.filter(employee => {
@@ -887,26 +886,6 @@ function AttendanceForm({ employees, attendance, date, initialDepartment, onSave
     }));
     setError("");
   }
-  function applyStatusToSelected(status) {
-    if (!selectedEmployeeIds.length) return;
-    setEntries(current => ({
-      ...current,
-      ...Object.fromEntries(selectedEmployeeIds.map(employeeId => [
-        employeeId,
-        { ...current[employeeId], status }
-      ]))
-    }));
-    setError("");
-  }
-  function toggleEmployeeSelection(employeeId, selected) {
-    setSelectedEmployeeIds(current => selected
-      ? current.includes(employeeId) ? current : [...current, employeeId]
-      : current.filter(id => id !== employeeId)
-    );
-  }
-  function selectVisibleEmployees(selected) {
-    setSelectedEmployeeIds(selected ? visibleEmployees.map(employee => employee.id) : []);
-  }
   function saveDailyAttendance() {
     if (!workDate) { setError("Select a work date before saving attendance."); return; }
     const marked = visibleEmployees.filter(employee => entries[employee.id]?.status);
@@ -915,11 +894,6 @@ function AttendanceForm({ employees, attendance, date, initialDepartment, onSave
     onSave(entries, workDate, visibleEmployees.map(employee => employee.id));
   }
   const markedCount = visibleEmployees.filter(employee => entries[employee.id]?.status).length;
-  const selectedVisibleEmployeeIds = selectedEmployeeIds.filter(employeeId =>
-    visibleEmployees.some(employee => employee.id === employeeId)
-  );
-  const allVisibleEmployeesSelected = visibleEmployees.length > 0 &&
-    selectedVisibleEmployeeIds.length === visibleEmployees.length;
   const dailySummary = visibleEmployees.reduce((summary, employee) => {
     const status = entries[employee.id]?.status;
     summary.total += 1;
@@ -931,9 +905,9 @@ function AttendanceForm({ employees, attendance, date, initialDepartment, onSave
   }, { total: 0, present: 0, absent: 0, halfDay: 0, onLeave: 0 });
   return <div>
     <div className="attendance-controls">
-      <label className="field">Work date<input type="date" value={workDate} onChange={e => { setWorkDate(e.target.value); setEntries(buildEntries(e.target.value)); setSelectedEmployeeIds([]); setError(""); }} /></label>
+      <label className="field">Work date<input type="date" value={workDate} onChange={e => { setWorkDate(e.target.value); setEntries(buildEntries(e.target.value)); setError(""); }} /></label>
       <label className="field">Department
-        <select value={selectedDepartment} onChange={event => { setSelectedDepartment(event.target.value); setSelectedEmployeeIds([]); }}>
+        <select value={selectedDepartment} onChange={event => setSelectedDepartment(event.target.value)}>
           <option value="">All departments</option>
           {departmentOptions.map(department => <option value={department} key={department}>{department}</option>)}
           {employees.some(employee => !employee.department?.trim()) && <option value="__unassigned__">Unassigned</option>}
@@ -953,41 +927,45 @@ function AttendanceForm({ employees, attendance, date, initialDepartment, onSave
         </div>
         <div className="attendance-bulk-actions" aria-label="Bulk attendance actions">
           <button type="button" className="btn secondary" onClick={markAllPresent}>Mark all present</button>
-          <label className="attendance-select-all">
-            <input type="checkbox" checked={allVisibleEmployeesSelected} onChange={event => selectVisibleEmployees(event.target.checked)} />
-            Select all shown
-          </label>
         </div>
-        {selectedVisibleEmployeeIds.length > 0 && <div className="attendance-selected-actions" role="group" aria-label="Mark selected employees">
-          <span>Mark {selectedVisibleEmployeeIds.length} selected as</span>
-          {attendanceStatusOptions.map(option => <button
-            type="button"
-            className="attendance-status-choice"
-            key={option.value}
-            onClick={() => applyStatusToSelected(option.value)}
-          >{option.label}</button>)}
-        </div>}
         <div className="attendance-entry-list" aria-label="Daily employee attendance">
           {visibleEmployees.map(employee => {
             const entry = entries[employee.id] || {};
             return <article className="attendance-entry-row" key={employee.id}>
               <div className="attendance-entry-main">
-                <input
-                  type="checkbox"
-                  className="attendance-entry-checkbox"
-                  aria-label={`Select ${employee.first_name} ${employee.last_name || ""}`}
-                  checked={selectedVisibleEmployeeIds.includes(employee.id)}
-                  onChange={event => toggleEmployeeSelection(employee.id, event.target.checked)}
-                />
-                <Person e={employee} />
+                <div className="attendance-entry-employee">
+                  <Person e={employee} />
+                </div>
                 <div className="attendance-status-choices" role="group" aria-label={`Attendance status for ${employee.first_name} ${employee.last_name || ""}`}>
-                  {attendanceStatusOptions.map(option => <button
-                    type="button"
-                    className={`attendance-status-choice ${entry.status === option.value ? "selected" : ""}`}
-                    key={option.value}
-                    aria-pressed={entry.status === option.value}
-                    onClick={() => updateEntry(employee.id, "status", option.value)}
-                  >{option.label}</button>)}
+                  <label className="attendance-status-toggle">
+                    <input
+                      type="checkbox"
+                      aria-label={`Mark ${employee.first_name} ${employee.last_name || ""} present`}
+                      checked={entry.status === "present"}
+                      onChange={event => updateEntry(employee.id, "status", event.target.checked ? "present" : "")}
+                    />
+                    Present
+                  </label>
+                  <label className="attendance-status-toggle">
+                    <input
+                      type="checkbox"
+                      aria-label={`Mark ${employee.first_name} ${employee.last_name || ""} absent`}
+                      checked={entry.status === "absent"}
+                      onChange={event => updateEntry(employee.id, "status", event.target.checked ? "absent" : "")}
+                    />
+                    Absent
+                  </label>
+                  <select
+                    className="attendance-status-select"
+                    aria-label={`Other attendance status for ${employee.first_name} ${employee.last_name || ""}`}
+                    value={entry.status === "present" || entry.status === "absent" ? "" : entry.status || ""}
+                    onChange={event => updateEntry(employee.id, "status", event.target.value)}
+                  >
+                    <option value="">Other status</option>
+                    {attendanceStatusOptions.filter(option => option.value !== "present" && option.value !== "absent").map(option =>
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    )}
+                  </select>
                 </div>
               </div>
               <div className="attendance-entry-details">
