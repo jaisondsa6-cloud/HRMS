@@ -298,8 +298,10 @@ export default function App() {
       setNotice(`Advance amount cannot be lower than the ${money(recoveredAmount)} already recovered.`);
       return;
     }
-    if (!employee || !Number.isFinite(amount) || amount <= 0) {
-      setNotice("Select an employee and enter an advance amount greater than zero.");
+    if (!employee || !Number.isFinite(amount) || amount < 0 || (!editingAdvance && amount === 0)) {
+      setNotice(editingAdvance
+        ? "Select an employee and enter an advance amount of zero or more."
+        : "Select an employee and enter an advance amount greater than zero.");
       return;
     }
     const data = {
@@ -582,7 +584,7 @@ export default function App() {
     {modal === "advance" && <Modal title={editingAdvance ? "Edit employee advance" : "Give employee advance"} close={() => { setModal(""); setEditingAdvance(null); }}><form onSubmit={saveAdvance} className="form-grid">
       {employees.length ? <>
         <Field label="Employee" required><select name="employee_id" required defaultValue={editingAdvance?.employee_id || ""} disabled={editingAdvance?.lockEmployeeAndDate}><option value="" disabled>Select employee</option>{employees.map(employee => <option value={employee.id} key={employee.id}>{employee.employee_code} — {employee.first_name} {employee.last_name || ""}</option>)}</select></Field>
-        <Field label="Advance amount (₹)" required><input name="amount" type="number" min={Number(editingAdvance?.recovered || 0) || ".01"} step=".01" required defaultValue={editingAdvance?.amount ?? ""} /></Field>
+        <Field label="Advance amount (₹)" required><input name="amount" type="number" min={editingAdvance ? Number(editingAdvance.recovered || 0) : ".01"} step=".01" required defaultValue={editingAdvance?.amount ?? ""} /></Field>
         <Field label="Date given" required><input name="issue_date" type="date" required defaultValue={editingAdvance?.issue_date || today()} disabled={editingAdvance?.lockEmployeeAndDate} /></Field>
         <Field label="Notes"><input name="notes" placeholder="Optional reason or reference" defaultValue={editingAdvance?.notes || ""} /></Field>
         {editingAdvance?.lockEmployeeAndDate && <p className="attendance-save-hint">Payroll recovery history exists for this employee, so the employee and issue date are locked. The amount cannot be less than {money(editingAdvance.recovered)} already recovered.</p>}

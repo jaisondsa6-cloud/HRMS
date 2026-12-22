@@ -180,6 +180,50 @@ describe("Convex branch and role policies", () => {
     expect(records[0]).toMatchObject({ employee_id: "payroll-employee", work_date: "2026-12-22", status: "half_day" });
   });
 
+  it("allows clearing an unrecovered advance amount without reducing recovered funds", async () => {
+    const t = convexTest(schema, modules);
+    const seeded = await seedPayrollOwner(t);
+    const asOwner = await signInOwner(t, seeded.userId);
+    const firstAdvance = {
+      id: "advance-first",
+      employee_id: "payroll-employee",
+      employee_code: "PAY-001",
+      employee_name: "Payroll Employee",
+      amount: 100,
+      issue_date: "2026-01-15",
+      notes: "",
+    };
+    const secondAdvance = { ...firstAdvance, id: "advance-second", amount: 200, issue_date: "2026-02-05" };
+
+    await expect(
+      asOwner.mutation(api.hrms.saveAdvance, { advance: { ...firstAdvance, amount: 0 } }),
+    ).rejects.toThrow(/greater than zero/);
+    await asOwner.mutation(api.hrms.saveAdvance, { advance: firstAdvance });
+    await asOwner.mutation(api.hrms.saveAdvance, { advance: { ...firstAdvance, amount: 0 } });
+    await asOwner.mutation(api.hrms.saveAdvance, { advance: firstAdvance });
+    await asOwner.mutation(api.hrms.saveAdvance, { advance: secondAdvance });
+    await asOwner.mutation(api.hrms.saveAdvanceRecoveries, {
+      recoveries: [{
+        id: "repayment-march",
+        employee_id: "payroll-employee",
+        employee_code: "PAY-001",
+        employee_name: "Payroll Employee",
+        payroll_month: "2026-03-01",
+        amount: 100,
+      }],
+    });
+
+    await expect(
+      asOwner.mutation(api.hrms.saveAdvance, { advance: { ...firstAdvance, amount: 99 } }),
+    ).rejects.toThrow(/already recovered/);
+    await asOwner.mutation(api.hrms.saveAdvance, { advance: { ...secondAdvance, amount: 0 } });
+
+    const advances = await t.run((ctx) => ctx.db.query("employeeAdvances").collect());
+    expect(advances).toHaveLength(2);
+    expect(advances.find((advance) => advance.id === "advance-first")?.amount).toBe(100);
+    expect(advances.find((advance) => advance.id === "advance-second")?.amount).toBe(0);
+  });
+
   it("persists monthly payroll payment status and clears the date when unpaid", async () => {
     const t = convexTest(schema, modules);
     const seeded = await seedPayrollOwner(t);

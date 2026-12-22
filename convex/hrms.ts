@@ -307,20 +307,87 @@ const advanceInput = v.object({
   notes: v.string(),
 });
 
+function recoveredAmountForAdvance(
+  advanceId: string,
+  advances: Array<{ id: string; employee_id: string; issue_date: string; amount: number }>,
+  recoveries: Array<{ employee_id: string; payroll_month: string; amount: number }>,
+) {
+  const balances = new Map(advances.map((advance) => [advance.id, advance.amount]));
+  let recovered = 0;
+  const orderedRecoveries = recoveries.slice().sort((a, b) =>
+    a.payroll_month.localeCompare(b.payroll_month),
+  );
+
+  for (const recovery of orderedRecoveries) {
+    const end = monthEnd(recovery.payroll_month);
+    const eligibleAdvances = advances
+      .filter((advance) => advance.issue_date <= end)
+      .slice()
+      .sort((a, b) => a.issue_date.localeCompare(b.issue_date) || a.id.localeCompare(b.id));
+    let remaining = recovery.amount;
+
+    for (const advance of eligibleAdvances) {
+      if (remaining <= 0) break;
+      const balance = balances.get(advance.id) || 0;
+      const applied = Math.min(balance, remaining);
+      balances.set(advance.id, balance - applied);
+      if (advance.id === advanceId) recovered += applied;
+      remaining -= applied;
+    }
+  }
+
+  return Math.round((recovered + Number.EPSILON) * 100) / 100;
+}
+
 export const saveAdvance = mutation({
   args: { advance: advanceInput },
   handler: async (ctx, { advance }) => {
     const { profile } = await requireProfile(ctx, employeeRoles);
     await requireEmployee(ctx, profile.branch_id, advance.employee_id);
-    if (!Number.isFinite(advance.amount) || advance.amount <= 0) {
-      throw new Error("Advance amount must be greater than zero.");
-    }
     const existing = await ctx.db
       .query("employeeAdvances")
       .withIndex("by_branch_id", (q) =>
         q.eq("branchId", profile.branch_id).eq("id", advance.id),
       )
       .unique();
+    if (
+      !Number.isFinite(advance.amount) ||
+      advance.amount < 0 ||
+      (!existing && advance.amount === 0)
+    ) {
+      throw new Error(existing
+        ? "Advance amount cannot be negative."
+        : "Advance amount must be greater than zero.");
+    }
+    if (existing) {
+      const recoveries = assertWorkspaceSize(
+        await ctx.db
+          .query("advanceRepayments")
+          .withIndex("by_branch_employee_month", (q) =>
+            q.eq("branchId", profile.branch_id).eq("employee_id", existing.employee_id),
+          )
+          .collect(),
+        "advance repayments",
+      );
+      if (recoveries.length) {
+        if (existing.employee_id !== advance.employee_id || existing.issue_date !== advance.issue_date) {
+          throw new Error("An advance with recovery history cannot change employee or issue date.");
+        }
+        const employeeAdvances = assertWorkspaceSize(
+          await ctx.db
+            .query("employeeAdvances")
+            .withIndex("by_branch_employee_date", (q) =>
+              q.eq("branchId", profile.branch_id).eq("employee_id", existing.employee_id),
+            )
+            .collect(),
+          "employee advances",
+        );
+        const recovered = recoveredAmountForAdvance(existing.id, employeeAdvances, recoveries);
+        if (advance.amount < recovered) {
+          throw new Error(`Advance amount cannot be lower than the ${recovered} already recovered.`);
+        }
+      }
+    }
     const value = { ...advance, branchId: profile.branch_id };
     if (existing) await ctx.db.patch(existing._id, value);
     else await ctx.db.insert("employeeAdvances", value);
