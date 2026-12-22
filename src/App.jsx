@@ -854,13 +854,19 @@ function Modal({ title, close, children, className = "" }) { return <div classNa
 function AttendanceForm({ employees, attendance, date, initialDepartment, onSave, onCancel }) {
   const [workDate, setWorkDate] = useState(date);
   const [selectedDepartment, setSelectedDepartment] = useState(initialDepartment);
+  const [employeeSearch, setEmployeeSearch] = useState("");
   const departmentOptions = [...new Set(employees.map(employee => employee.department?.trim()).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b));
-  const visibleEmployees = employees.filter(employee => {
+  const departmentEmployees = employees.filter(employee => {
     if (!selectedDepartment) return true;
     if (selectedDepartment === "__unassigned__") return !employee.department?.trim();
     return employee.department?.trim() === selectedDepartment;
   });
+  const normalizedSearch = employeeSearch.trim().toLowerCase();
+  const visibleEmployees = departmentEmployees.filter(employee =>
+    !normalizedSearch ||
+    `${employee.first_name} ${employee.last_name || ""} ${employee.employee_code || ""}`.toLowerCase().includes(normalizedSearch)
+  );
   const buildEntries = selectedDate => Object.fromEntries(employees.map(employee => {
     const record = attendance.find(item => item.employee_id === employee.id && item.work_date === selectedDate);
     return [employee.id, {
@@ -888,13 +894,14 @@ function AttendanceForm({ employees, attendance, date, initialDepartment, onSave
   }
   function saveDailyAttendance() {
     if (!workDate) { setError("Select a work date before saving attendance."); return; }
-    const marked = visibleEmployees.filter(employee => entries[employee.id]?.status);
+    const marked = departmentEmployees.filter(employee => entries[employee.id]?.status);
     if (!marked.length) { setError("Select a status for at least one employee before saving."); return; }
     setError("");
-    onSave(entries, workDate, visibleEmployees.map(employee => employee.id));
+    onSave(entries, workDate, departmentEmployees.map(employee => employee.id));
   }
-  const markedCount = visibleEmployees.filter(employee => entries[employee.id]?.status).length;
-  const dailySummary = visibleEmployees.reduce((summary, employee) => {
+  const markedCount = departmentEmployees.filter(employee => entries[employee.id]?.status).length;
+  const unmarkedCount = departmentEmployees.length - markedCount;
+  const dailySummary = departmentEmployees.reduce((summary, employee) => {
     const status = entries[employee.id]?.status;
     summary.total += 1;
     if (status === "present") summary.present += 1;
@@ -913,11 +920,19 @@ function AttendanceForm({ employees, attendance, date, initialDepartment, onSave
           {employees.some(employee => !employee.department?.trim()) && <option value="__unassigned__">Unassigned</option>}
         </select>
       </label>
+      <label className="field attendance-search-field">Search employee
+        <input type="search" value={employeeSearch} onChange={event => setEmployeeSearch(event.target.value)} placeholder="Name or employee ID" />
+      </label>
       <p>Mark one daily status for each employee.</p>
     </div>
-    {visibleEmployees.length ?
+    {departmentEmployees.length ?
       <>
-        <p className="attendance-save-hint">Showing {visibleEmployees.length} of {employees.length} employees.</p>
+        <p className="attendance-save-hint">Showing {visibleEmployees.length} of {departmentEmployees.length} employees.</p>
+        <div className="attendance-marking-progress" aria-live="polite">
+          <span>Attendance marked <strong>{markedCount} / {dailySummary.total}</strong></span>
+          <small>{unmarkedCount} not marked</small>
+          <progress value={markedCount} max={dailySummary.total} aria-label={`${markedCount} of ${dailySummary.total} employees marked`} />
+        </div>
         <div className="attendance-form-summary" aria-live="polite">
           <div><small>Total employees</small><b>{dailySummary.total}</b></div>
           <div><small>Present</small><b>{dailySummary.present}</b></div>
@@ -926,10 +941,10 @@ function AttendanceForm({ employees, attendance, date, initialDepartment, onSave
           <div><small>On leave</small><b>{dailySummary.onLeave}</b></div>
         </div>
         <div className="attendance-bulk-actions" aria-label="Bulk attendance actions">
-          <button type="button" className="btn secondary" onClick={markAllPresent}>Mark all present</button>
+          <button type="button" className="btn secondary" onClick={markAllPresent}>Mark all shown present</button>
         </div>
         <div className="attendance-entry-list" aria-label="Daily employee attendance">
-          {visibleEmployees.map(employee => {
+          {visibleEmployees.length ? visibleEmployees.map(employee => {
             const entry = entries[employee.id] || {};
             return <article className="attendance-entry-row" key={employee.id}>
               <div className="attendance-entry-main">
@@ -974,7 +989,7 @@ function AttendanceForm({ employees, attendance, date, initialDepartment, onSave
                 <label className="attendance-entry-notes">Notes<input type="text" aria-label={`Attendance notes for ${employee.first_name} ${employee.last_name || ""}`} placeholder="Optional" value={entry.notes || ""} onChange={event => updateEntry(employee.id, "notes", event.target.value)} /></label>
               </div>
             </article>;
-          })}
+          }) : <div className="empty">No employees match your search.</div>}
         </div>
         {error && <div className="warning" role="alert">{error}</div>}
         <p className="attendance-save-hint">Only employees with a selected status are saved. Unmarked employees remain unentered.</p>

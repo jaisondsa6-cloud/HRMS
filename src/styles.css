@@ -10,6 +10,7 @@
 .attendance-modal{width:min(760px,100%)}
 .attendance-controls{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .attendance-controls .field{width:190px;flex-shrink:0;margin:0}
+.attendance-controls .attendance-search-field{width:230px}
 .attendance-controls p{font-size:10px;color:var(--muted);margin:0 0 10px}
 .attendance-entry-list{max-height:52vh;overflow-y:auto;border:1px solid var(--line);border-radius:7px}
 .attendance-entry-row{padding:10px;border-bottom:1px solid var(--line)}
@@ -22,6 +23,14 @@
 .attendance-entry-details input{display:block;width:100%;min-width:0;margin-top:5px;background:#252720;border:1px solid #414439;border-radius:5px;padding:8px;color:#eee;font-size:11px}
 .attendance-status-choices{display:flex;flex-wrap:wrap;gap:5px}
 .attendance-status-select{width:100%;max-width:190px;background:#22241f;border:1px solid #3a3c34;border-radius:5px;color:#c6c8bf;padding:7px 9px;font-size:9px}
+.attendance-marking-progress{display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px 12px;margin:0 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:7px;background:#20221e}
+.attendance-marking-progress>span{display:flex;align-items:center;gap:7px;color:#c6c8bf;font-size:9px}
+.attendance-marking-progress strong{color:var(--gold2)}
+.attendance-marking-progress small{color:var(--muted);font-size:9px}
+.attendance-marking-progress progress{grid-column:1/-1;width:100%;height:7px;appearance:none;border:0;border-radius:99px;background:#30322c}
+.attendance-marking-progress progress::-webkit-progress-bar{border-radius:99px;background:#30322c}
+.attendance-marking-progress progress::-webkit-progress-value{border-radius:99px;background:var(--gold)}
+.attendance-marking-progress progress::-moz-progress-bar{border-radius:99px;background:var(--gold)}
 .attendance-form-summary,.attendance-month-summary{display:grid;gap:7px;margin:0 0 12px}
 .attendance-form-summary{grid-template-columns:repeat(5,minmax(0,1fr))}
 .attendance-month-summary{grid-template-columns:repeat(7,minmax(0,1fr));margin-top:14px}
@@ -51,6 +60,7 @@
 .attendance-save-hint{font-size:9px;color:var(--muted);margin:14px 0 7px}
 .attendance-save-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin:0 0 13px}
 @media(max-width:700px){.attendance-controls{align-items:stretch;flex-direction:column;gap:8px}.attendance-controls .field{width:100%}.attendance-controls p{margin:0}.attendance-modal{padding:15px}.attendance-entry-list{max-height:52vh}.attendance-entry-main{grid-template-columns:minmax(0,1fr);gap:8px}.attendance-entry-employee{grid-column:1;grid-row:1}.attendance-entry-main>.attendance-status-choices{grid-column:1}.attendance-status-select{max-width:none}.attendance-form-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.attendance-month-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.attendance-save-actions{align-items:stretch;flex-direction:column}.attendance-save-actions .btn{width:100%}}
+@media(max-width:700px){.attendance-controls .attendance-search-field{width:100%}}
 .shift-dashboard-controls{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin:6px 0 13px}
 .shift-dashboard-controls h2{font:700 14px Manrope;margin:7px 0 4px}
 .shift-dashboard-controls p{font-size:10px;color:var(--muted);margin:0}
