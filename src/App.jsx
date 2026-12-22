@@ -89,9 +89,11 @@ export default function App() {
   const saveAdvanceRecoveriesMutation = useMutation(api.hrms.saveAdvanceRecoveries);
   const savePayrollHistoryMutation = useMutation(api.hrms.savePayrollHistory);
   const setPayrollPaymentStatusMutation = useMutation(api.hrms.setPayrollPaymentStatus);
+  const canReadPayrollPayments = workspace?.status === "ready" &&
+    ["owner", "admin", "hr"].includes(workspace.profile.role);
   const payrollPaymentRows = useQuery(
     api.hrms.getPayrollPayments,
-    isAuthenticated && page === "Payroll" ? { payroll_month: `${month}-01` } : "skip"
+    canReadPayrollPayments ? { payroll_month: `${month}-01` } : "skip"
   );
   const payrollPaymentsByEmployee = useMemo(
     () => new Map((payrollPaymentRows || []).map(payment => [payment.employee_id, payment])),
@@ -425,9 +427,17 @@ export default function App() {
     setNotice(`Past payroll for ${data.employee_name} (${payrollMonth}) saved as entered.`);
   }
   async function downloadExcel() {
+    if (!canReadPayrollPayments) {
+      setNotice("Payroll payment status is not available for this account.");
+      return;
+    }
+    if (payrollPaymentRows === undefined) {
+      setNotice("Payroll payment statuses are still loading. Please try exporting again.");
+      return;
+    }
     try {
       const { exportWorkbook } = await import("./export.js");
-      exportWorkbook({ employees, attendance, leaves, advances, advanceRecoveries, historicalPayroll, payroll, month });
+      exportWorkbook({ employees, attendance, leaves, advances, advanceRecoveries, historicalPayroll, payroll, payrollPayments: payrollPaymentRows, month });
       setNotice("Excel workbook downloaded.");
     } catch (error) {
       setNotice(`Excel export failed: ${error instanceof Error ? error.message : String(error)}`);

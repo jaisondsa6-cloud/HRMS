@@ -23,6 +23,7 @@ test("workbook export includes the expected sheets and payroll values", () => {
     advanceRecoveries: [],
     historicalPayroll: [],
     payroll: [{
+      id: "employee-1",
       employee_code: "EMP-001",
       employee_name: "Patel",
       calendarDays: 31,
@@ -37,6 +38,32 @@ test("workbook export includes the expected sheets and payroll values", () => {
       otherDeductions: 0,
       netPay: 29316.13,
       status: "active"
+    }, {
+      id: "employee-2",
+      employee_code: "EMP-002",
+      employee_name: "Shah",
+      calendarDays: 31,
+      monthlyGross: 25000,
+      unpaidDays: 0,
+      lopDeduction: 0,
+      advanceAmount: 0,
+      advanceOutstanding: 0,
+      advanceRecovery: 0,
+      overtime: 0,
+      bonus: 0,
+      otherDeductions: 0,
+      netPay: 25000,
+      status: "active"
+    }],
+    payrollPayments: [{
+      employee_id: "employee-1",
+      status: "paid",
+      payment_date: "2026-01-30",
+      payment_method: "cash"
+    }, {
+      employee_id: "employee-2",
+      status: "unpaid",
+      payment_date: null
     }],
     month: "2026-01"
   });
@@ -56,9 +83,15 @@ test("workbook export includes the expected sheets and payroll values", () => {
   assert.equal(employeeCell.t, "s");
   assert.equal(employeeCell.f, undefined);
 
-  const [payrollRow] = XLSX.utils.sheet_to_json(workbook.Sheets["Payroll Summary"]);
+  const [payrollRow, unpaidPayrollRow] = XLSX.utils.sheet_to_json(workbook.Sheets["Payroll Summary"]);
   assert.equal(payrollRow.Employee_ID, "EMP-001");
   assert.equal(payrollRow.Month, "2026-01");
   assert.equal(payrollRow.Advance_Recovery, 200);
   assert.equal(payrollRow.Net_Pay, 29316.13);
+  assert.equal(payrollRow.Payment_Status, "Paid");
+  assert.equal(payrollRow.Payment_Method, "Cash");
+  assert.equal(payrollRow.Payment_Date, "2026-01-30");
+  assert.equal(unpaidPayrollRow.Payment_Status, "Unpaid");
+  assert.equal(unpaidPayrollRow.Payment_Method, "");
+  assert.equal(unpaidPayrollRow.Payment_Date, "");
 });

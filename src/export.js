@@ -1,6 +1,7 @@
 import * as XLSX from "xlsx";
-export function createWorkbook({ employees, attendance, leaves, advances, advanceRecoveries, historicalPayroll, payroll, month }) {
+export function createWorkbook({ employees, attendance, leaves, advances, advanceRecoveries, historicalPayroll, payroll, payrollPayments = [], month }) {
   const wb = XLSX.utils.book_new();
+  const paymentByEmployee = new Map(payrollPayments.map(payment => [payment.employee_id, payment]));
   const add = (name, rows) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), name);
   add("Employee Master", employees.map(e => ({
     Employee_ID:e.employee_code, First_Name:e.first_name, Last_Name:e.last_name,
@@ -33,15 +34,23 @@ export function createWorkbook({ employees, attendance, leaves, advances, advanc
     Advance_Recovery:p.advance_recovery, Other_Deductions:p.other_deductions,
     Net_Pay:p.net_pay, Payment_Date:p.payment_date, Notes:p.notes
   })));
-  add("Payroll Summary", payroll.map(p => ({
-    Employee_ID:p.employee_code, Employee:p.employee_name, Month:month,
-    Calendar_Days:p.calendarDays, Monthly_Gross:p.monthlyGross,
-    Unpaid_Days:p.unpaidDays, LOP_Deduction:p.lopDeduction,
-    Advance_Amount:p.advanceAmount, Advance_Outstanding:p.advanceOutstanding,
-    Advance_Recovery:p.advanceRecovery,
-    Overtime:p.overtime, Bonus:p.bonus, Other_Deductions:p.otherDeductions,
-    Net_Pay:p.netPay, Status:p.status
-  })));
+  add("Payroll Summary", payroll.map(p => {
+    const payment = paymentByEmployee.get(p.id);
+    return {
+      Employee_ID:p.employee_code, Employee:p.employee_name, Month:month,
+      Calendar_Days:p.calendarDays, Monthly_Gross:p.monthlyGross,
+      Unpaid_Days:p.unpaidDays, LOP_Deduction:p.lopDeduction,
+      Advance_Amount:p.advanceAmount, Advance_Outstanding:p.advanceOutstanding,
+      Advance_Recovery:p.advanceRecovery,
+      Overtime:p.overtime, Bonus:p.bonus, Other_Deductions:p.otherDeductions,
+      Net_Pay:p.netPay, Status:p.status,
+      Payment_Status:payment?.status === "paid" ? "Paid" : "Unpaid",
+      Payment_Method:payment?.payment_method
+        ? payment.payment_method[0].toUpperCase() + payment.payment_method.slice(1)
+        : "",
+      Payment_Date:payment?.payment_date || ""
+    };
+  }));
   return wb;
 }
 
