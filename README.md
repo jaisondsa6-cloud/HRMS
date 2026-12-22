@@ -5,7 +5,7 @@ Dark charcoal + gold React application for a restaurant HR and payroll workflow.
 ## Included modules
 - Overview dashboard
 - Employee master: add, edit, search
-- Daily attendance entry with one status per employee per date, department filtering, monthly employee and team calendars, and paginated all-time attendance history
+- Daily attendance entry with one-tap status buttons, individual or bulk marking, live daily summaries, department filtering, employee monthly summaries, team calendars, and paginated all-time attendance history
 - Leave register: create, approve, reject
 - Employee advances: record and edit advances, view outstanding balances, and enter monthly payroll recoveries. Employee and issue date are locked when payroll recovery history exists for that employee
 - Payroll preview using calendar days in the selected month, with a manual paid/unpaid status and payment date per employee

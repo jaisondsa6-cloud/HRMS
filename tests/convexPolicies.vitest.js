@@ -106,6 +106,19 @@ async function seedPayrollOwner(t) {
   });
 }
 
+async function signInOwner(t, userId) {
+  registerCore(t);
+  const tokens = await t.mutation(components.auth.public._internal_dangerous_signIn, {
+    claims: { method: "test", profile: {} },
+    componentPath: "test",
+    userId,
+    accessTokenTtlSeconds: 60,
+    refreshInactivityTimeoutSeconds: 60 * 60 * 24,
+    sessionMaxLifetimeSeconds: 60 * 60 * 24 * 30,
+  });
+  return t.withIdentity(sessionIdentity(tokens));
+}
+
 describe("Convex branch and role policies", () => {
   it("limits manager capabilities to the manager role set", () => {
     expect(() => assertRoleAllowed("manager", attendanceRoles)).not.toThrow();
@@ -137,19 +150,40 @@ describe("Convex branch and role policies", () => {
     expect(hrRow.monthly_gross).toBe(30000);
   });
 
+  it("updates attendance for the same employee and date without creating duplicates", async () => {
+    const t = convexTest(schema, modules);
+    const seeded = await seedPayrollOwner(t);
+    const asOwner = await signInOwner(t, seeded.userId);
+    const record = {
+      id: "attendance-daily-1",
+      employee_id: "payroll-employee",
+      employee_code: "PAY-001",
+      employee_name: "Payroll Employee",
+      work_date: "2026-12-22",
+      status: "present",
+      morning_status: null,
+      evening_status: null,
+      check_in: null,
+      check_out: null,
+      evening_check_in: null,
+      evening_check_out: null,
+      notes: "",
+    };
+
+    await asOwner.mutation(api.hrms.saveAttendanceBatch, { records: [record] });
+    await asOwner.mutation(api.hrms.saveAttendanceBatch, {
+      records: [{ ...record, status: "half_day" }],
+    });
+
+    const records = await t.run((ctx) => ctx.db.query("attendanceRecords").collect());
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ employee_id: "payroll-employee", work_date: "2026-12-22", status: "half_day" });
+  });
+
   it("persists monthly payroll payment status and clears the date when unpaid", async () => {
     const t = convexTest(schema, modules);
-    registerCore(t);
     const seeded = await seedPayrollOwner(t);
-    const tokens = await t.mutation(components.auth.public._internal_dangerous_signIn, {
-      claims: { method: "test", profile: {} },
-      componentPath: "test",
-      userId: seeded.userId,
-      accessTokenTtlSeconds: 60,
-      refreshInactivityTimeoutSeconds: 60 * 60 * 24,
-      sessionMaxLifetimeSeconds: 60 * 60 * 24 * 30,
-    });
-    const asOwner = t.withIdentity(sessionIdentity(tokens));
+    const asOwner = await signInOwner(t, seeded.userId);
     const payment = {
       employee_id: "payroll-employee",
       employee_code: "PAY-001",
