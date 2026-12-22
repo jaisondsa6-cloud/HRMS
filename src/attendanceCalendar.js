@@ -50,6 +50,14 @@ export function getShiftAttendanceStatuses(record) {
   };
 }
 
+export function getAttendanceDayStatus(record) {
+  if (!record) return "";
+  if (record.status) return record.status;
+  const statuses = [record.morning_status, record.evening_status].filter(Boolean);
+  if (!statuses.length) return "";
+  return statuses.every(status => status === statuses[0]) ? statuses[0] : "half_day";
+}
+
 export function shortAttendanceStatus(status) {
   return STATUS_ABBREVIATIONS[status] || (status ? status.slice(0, 2).toUpperCase() : "—");
 }
@@ -58,17 +66,16 @@ export function attendanceStatusLabel(status) {
   return STATUS_LABELS[status] || (status ? status.replaceAll("_", " ") : "Not entered");
 }
 
-export function matchesAttendanceFilter({ morning, evening }, filter) {
+export function matchesAttendanceFilter(status, filter) {
   if (filter === "all") return true;
-  if (filter === "not_entered") return !morning || !evening;
-  return morning === filter || evening === filter;
+  if (filter === "not_entered") return !status;
+  return status === filter;
 }
 
-export function attendanceDayTone({ morning, evening }) {
-  const statuses = [morning, evening].filter(Boolean);
-  if (!statuses.length) return "not-entered";
-  if (statuses.some(status => status === "absent" || status === "unpaid_leave")) return "absent";
-  if (statuses.some(status => status === "half_day")) return "half-day";
-  if (statuses.every(status => status === "present")) return "present";
+export function attendanceDayTone(status) {
+  if (!status) return "not-entered";
+  if (status === "absent" || status === "unpaid_leave") return "absent";
+  if (status === "half_day") return "half-day";
+  if (status === "present") return "present";
   return "other";
 }

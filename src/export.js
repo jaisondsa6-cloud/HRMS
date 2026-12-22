@@ -9,9 +9,10 @@ export function createWorkbook({ employees, attendance, leaves, advances, advanc
   })));
   add("Attendance", attendance.map(a => ({
     Employee_ID:a.employee_code, Employee:a.employee_name, Date:a.work_date,
-    Status:a.status, Morning_Status:a.morning_status||a.status, Evening_Status:a.evening_status||a.status,
-    Morning_Check_In:a.check_in, Morning_Check_Out:a.check_out,
-    Evening_Check_In:a.evening_check_in, Evening_Check_Out:a.evening_check_out, Notes:a.notes
+    Status:a.status, Check_In:a.check_in, Check_Out:a.check_out,
+    Legacy_Morning_Status:a.morning_status, Legacy_Evening_Status:a.evening_status,
+    Legacy_Evening_Check_In:a.evening_check_in, Legacy_Evening_Check_Out:a.evening_check_out,
+    Notes:a.notes
   })));
   add("Leave Register", leaves.map(l => ({
     Employee_ID:l.employee_code, Employee:l.employee_name, Type:l.leave_type,

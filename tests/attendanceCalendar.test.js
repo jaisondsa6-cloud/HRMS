@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   attendanceDayTone,
+  getAttendanceDayStatus,
   getAttendanceCalendarMonth,
   getShiftAttendanceStatuses,
   matchesAttendanceFilter,
@@ -29,7 +30,14 @@ test("legacy attendance status is shown for both shifts", () => {
   );
 });
 
-test("separate shift statuses are preserved and summarized by severity", () => {
+test("daily attendance status prefers the saved day status and summarizes legacy shifts", () => {
+  assert.equal(getAttendanceDayStatus({ status: "present", morning_status: "absent" }), "present");
+  assert.equal(getAttendanceDayStatus({ morning_status: "present", evening_status: "present" }), "present");
+  assert.equal(getAttendanceDayStatus({ morning_status: "absent", evening_status: "present" }), "half_day");
+  assert.equal(getAttendanceDayStatus(null), "");
+});
+
+test("legacy shift statuses remain readable", () => {
   const statuses = getShiftAttendanceStatuses({
     status: "half_day",
     morning_status: "present",
@@ -38,17 +46,14 @@ test("separate shift statuses are preserved and summarized by severity", () => {
 
   assert.deepEqual(statuses, { morning: "present", evening: "unpaid_leave" });
   assert.equal(shortAttendanceStatus(statuses.evening), "UL");
-  assert.equal(attendanceDayTone(statuses), "absent");
-  assert.equal(attendanceDayTone({ morning: "", evening: "" }), "not-entered");
+  assert.equal(attendanceDayTone("unpaid_leave"), "absent");
+  assert.equal(attendanceDayTone(""), "not-entered");
 });
 
-test("attendance filter matches either shift and identifies unentered shifts", () => {
-  const statuses = { morning: "present", evening: "absent" };
-
-  assert.equal(matchesAttendanceFilter(statuses, "all"), true);
-  assert.equal(matchesAttendanceFilter(statuses, "present"), true);
-  assert.equal(matchesAttendanceFilter(statuses, "absent"), true);
-  assert.equal(matchesAttendanceFilter(statuses, "paid_leave"), false);
-  assert.equal(matchesAttendanceFilter({ morning: "present", evening: "" }, "not_entered"), true);
-  assert.equal(matchesAttendanceFilter({ morning: "present", evening: "present" }, "not_entered"), false);
+test("attendance filter matches one daily status", () => {
+  assert.equal(matchesAttendanceFilter("present", "all"), true);
+  assert.equal(matchesAttendanceFilter("present", "present"), true);
+  assert.equal(matchesAttendanceFilter("absent", "present"), false);
+  assert.equal(matchesAttendanceFilter("", "not_entered"), true);
+  assert.equal(matchesAttendanceFilter("present", "not_entered"), false);
 });

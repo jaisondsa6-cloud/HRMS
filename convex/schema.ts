@@ -134,4 +134,16 @@ export default defineSchema({
     .index("by_branch", ["branchId"])
     .index("by_branch_id", ["branchId", "id"])
     .index("by_branch_employee_month", ["branchId", "employee_id", "payroll_month"]),
+  payrollPayments: defineTable({
+    branchId: v.id("branches"),
+    employee_id: v.string(),
+    employee_code: v.string(),
+    employee_name: v.string(),
+    payroll_month: v.string(),
+    status: v.union(v.literal("paid"), v.literal("unpaid")),
+    payment_date: v.union(v.string(), v.null()),
+    payment_method: v.optional(v.union(v.literal("cash"), v.literal("online"))),
+  })
+    .index("by_branch_month", ["branchId", "payroll_month"])
+    .index("by_branch_employee_month", ["branchId", "employee_id", "payroll_month"]),
 });

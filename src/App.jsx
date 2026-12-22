@@ -18,6 +18,7 @@ import { calculatePayroll, unpaidDaysFromAttendance } from "./payroll";
 import {
   attendanceDayTone,
   attendanceStatusLabel,
+  getAttendanceDayStatus,
   getAttendanceCalendarMonth,
   getShiftAttendanceStatuses,
   matchesAttendanceFilter,
@@ -56,10 +57,13 @@ export default function App() {
   const [month, setMonth] = useState(currentMonth());
   const [historyMonthFilter, setHistoryMonthFilter] = useState("");
   const [recoveryDrafts, setRecoveryDrafts] = useState({});
+  const [paymentMethodDrafts, setPaymentMethodDrafts] = useState({});
   const [date, setDate] = useState(today());
+  const [attendanceDepartment, setAttendanceDepartment] = useState("");
   const [search, setSearch] = useState("");
   const [modal, setModal] = useState("");
   const [editing, setEditing] = useState(null);
+  const [editingAdvance, setEditingAdvance] = useState(null);
   const [editingHistory, setEditingHistory] = useState(null);
   const [notice, setNotice] = useState("");
   const [online, setOnline] = useState(navigator.onLine);
@@ -75,6 +79,15 @@ export default function App() {
   const saveAdvanceMutation = useMutation(api.hrms.saveAdvance);
   const saveAdvanceRecoveriesMutation = useMutation(api.hrms.saveAdvanceRecoveries);
   const savePayrollHistoryMutation = useMutation(api.hrms.savePayrollHistory);
+  const setPayrollPaymentStatusMutation = useMutation(api.hrms.setPayrollPaymentStatus);
+  const payrollPaymentRows = useQuery(
+    api.hrms.getPayrollPayments,
+    isAuthenticated && page === "Payroll" ? { payroll_month: `${month}-01` } : "skip"
+  );
+  const payrollPaymentsByEmployee = useMemo(
+    () => new Map((payrollPaymentRows || []).map(payment => [payment.employee_id, payment])),
+    [payrollPaymentRows]
+  );
   const cloudProfile = workspace?.status === "ready" ? workspace.profile : null;
   const branchName = workspace?.status === "ready" ? workspace.branchName : "";
 
@@ -102,10 +115,17 @@ export default function App() {
   }
 
   const attendanceToday = attendance.filter(a => a.work_date === date);
-  const morningStats = shiftAttendanceStats(attendanceToday, employees.length, "morning");
-  const eveningStats = shiftAttendanceStats(attendanceToday, employees.length, "evening");
-  const morningAttendanceCount = morningStats.recorded;
-  const eveningAttendanceCount = eveningStats.recorded;
+  const dailyAttendance = attendanceStats(attendanceToday, employees.length);
+  const attendanceDepartmentOptions = [...new Set(employees.map(employee => employee.department?.trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b));
+  const dailyRegisterEmployees = employees.filter(employee => {
+    if (!attendanceDepartment) return true;
+    if (attendanceDepartment === "__unassigned__") return !employee.department?.trim();
+    return employee.department?.trim() === attendanceDepartment;
+  });
+  const dailyRegisterEmployeeIds = new Set(dailyRegisterEmployees.map(employee => employee.id));
+  const dailyRegisterAttendance = attendanceToday.filter(record => dailyRegisterEmployeeIds.has(record.employee_id));
+  const dailyRegisterStats = attendanceStats(dailyRegisterAttendance, dailyRegisterEmployees.length);
   const filteredEmployees = employees.filter(e => `${e.employee_code} ${e.first_name} ${e.last_name || ""} ${e.department || ""} ${e.designation || ""}`.toLowerCase().includes(search.toLowerCase()));
   const [yearNum, monthNum] = month.split("-").map(Number);
   const monthStart = `${month}-01`;
@@ -161,6 +181,9 @@ export default function App() {
         case "payroll_history":
           await savePayrollHistoryMutation({ record: payload });
           break;
+        case "payroll_payments":
+          await setPayrollPaymentStatusMutation(payload);
+          break;
         default:
           throw new Error(`Unsupported HR record type: ${table}`);
       }
@@ -188,31 +211,55 @@ export default function App() {
     setModal(""); setEditing(null);
     setNotice(editing ? "Employee changes saved." : "Employee added.");
   }
-  async function saveAttendance(entries, workDate, shift, employeeIds) {
+  async function saveAttendance(entries, workDate, employeeIds) {
     const employeeScope = new Set(employeeIds);
-    const markedEmployees = employees.filter(employee => employeeScope.has(employee.id) && entries[employee.id]?.[shift.status]);
+    const markedEmployees = employees.filter(employee => employeeScope.has(employee.id) && entries[employee.id]?.status);
     const records = markedEmployees.map(employee => {
       const existing = attendance.find(item => item.employee_id === employee.id && item.work_date === workDate);
       const entry = entries[employee.id];
-      const legacyStatus = existing && !existing.morning_status && !existing.evening_status ? existing.status : null;
-      const morningStatus = shift.key === "morning" ? entry.morning_status : existing?.morning_status || legacyStatus;
-      const eveningStatus = shift.key === "evening" ? entry.evening_status : existing?.evening_status || legacyStatus;
-      const status = morningStatus && eveningStatus ? (morningStatus === eveningStatus ? morningStatus : "half_day") : (morningStatus || eveningStatus);
       return {
         id: existing?.id || createId(), employee_id: employee.id, employee_code: employee.employee_code,
         employee_name: `${employee.first_name} ${employee.last_name || ""}`.trim(),
-        work_date: workDate, status, morning_status: morningStatus, evening_status: eveningStatus,
-        check_in: shift.key === "morning" ? entry.morning_check_in || null : existing?.check_in || null,
-        check_out: shift.key === "morning" ? entry.morning_check_out || null : existing?.check_out || null,
-        evening_check_in: shift.key === "evening" ? entry.evening_check_in || null : existing?.evening_check_in || null,
-        evening_check_out: shift.key === "evening" ? entry.evening_check_out || null : existing?.evening_check_out || null,
+        work_date: workDate, status: entry.status, morning_status: null, evening_status: null,
+        check_in: entry.check_in || null, check_out: entry.check_out || null,
+        evening_check_in: null, evening_check_out: null,
         notes: entry.notes || ""
       };
     });
     if (!await persist("attendance_records", records)) return;
     const updatedKeys = new Set(records.map(record => `${record.employee_id}:${record.work_date}`));
     setAttendance(old => [...old.filter(item => !updatedKeys.has(`${item.employee_id}:${item.work_date}`)), ...records]);
-    setDate(workDate); setModal(""); setNotice(`${shift.label} attendance saved for ${records.length} employees.`);
+    setDate(workDate); setModal(""); setNotice(`Daily attendance saved for ${records.length} employees.`);
+  }
+  async function setPayrollPayment(employee, status, paymentMethod = null) {
+    const existingPayment = payrollPaymentsByEmployee.get(employee.id);
+    if (status === "paid" && paymentMethod !== "cash" && paymentMethod !== "online") {
+      setNotice("Select Cash or Online before marking payroll paid.");
+      return;
+    }
+    const paymentDate = status === "paid"
+      ? existingPayment?.status === "paid" ? existingPayment.payment_date || today() : today()
+      : null;
+    if (!await persist("payroll_payments", {
+      employee_id: employee.id,
+      employee_code: employee.employee_code,
+      employee_name: `${employee.first_name} ${employee.last_name || ""}`.trim(),
+      payroll_month: `${month}-01`,
+      status,
+      payment_date: paymentDate,
+      payment_method: status === "paid" ? paymentMethod : null
+    })) return;
+    setPaymentMethodDrafts(current => {
+      const next = { ...current };
+      delete next[`${month}:${employee.id}`];
+      return next;
+    });
+    const methodLabel = paymentMethod === "cash" ? "Cash" : paymentMethod === "online" ? "Online" : "";
+    setNotice(status === "paid"
+      ? existingPayment?.status === "paid"
+        ? `${employee.first_name} ${employee.last_name || ""}'s payment method updated to ${methodLabel}.`
+        : `${employee.first_name} ${employee.last_name || ""} marked paid by ${methodLabel} for ${month}.`
+      : `${employee.first_name} ${employee.last_name || ""} marked unpaid for ${month}.`);
   }
   async function saveLeave(e) {
     e.preventDefault(); const f = new FormData(e.currentTarget);
@@ -233,21 +280,50 @@ export default function App() {
   async function saveAdvance(e) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    const employee = employees.find(item => item.id === f.get("employee_id"));
     const amount = Number(f.get("amount"));
+    const lockEmployeeAndDate = Boolean(editingAdvance?.lockEmployeeAndDate);
+    const recoveredAmount = Number(editingAdvance?.recovered || 0);
+    const employeeId = lockEmployeeAndDate ? editingAdvance.employee_id : f.get("employee_id");
+    const employee = employees.find(item => item.id === employeeId);
+    if (editingAdvance && amount < recoveredAmount) {
+      setNotice(`Advance amount cannot be lower than the ${money(recoveredAmount)} already recovered.`);
+      return;
+    }
     if (!employee || !Number.isFinite(amount) || amount <= 0) {
       setNotice("Select an employee and enter an advance amount greater than zero.");
       return;
     }
     const data = {
-      id: createId(), employee_id: employee.id, employee_code: employee.employee_code,
+      id: editingAdvance?.id || createId(), employee_id: employee.id, employee_code: employee.employee_code,
       employee_name: `${employee.first_name} ${employee.last_name || ""}`.trim(),
-      amount, issue_date: f.get("issue_date"), notes: f.get("notes") || ""
+      amount,
+      issue_date: lockEmployeeAndDate ? editingAdvance.issue_date : f.get("issue_date"),
+      notes: f.get("notes") || ""
     };
     if (!await persist("employee_advances", data)) return;
-    setAdvances(old => [data, ...old]);
+    setAdvances(old => editingAdvance
+      ? old.map(advance => advance.id === editingAdvance.id ? data : advance)
+      : [data, ...old]
+    );
     setModal("");
-    setNotice(`Advance of ${money(amount)} recorded for ${data.employee_name}.`);
+    setEditingAdvance(null);
+    setNotice(editingAdvance
+      ? `Advance updated for ${data.employee_name}.`
+      : `Advance of ${money(amount)} recorded for ${data.employee_name}.`);
+  }
+  function editAdvance(advance) {
+    const latestRecoveryMonth = advanceRecoveries.reduce((latest, recovery) =>
+      recovery.payroll_month.slice(0, 7) > latest ? recovery.payroll_month.slice(0, 7) : latest,
+    currentMonth());
+    const fullLedgerRecord = advanceLedgerForMonth(advances, advanceRecoveries, latestRecoveryMonth)
+      .find(record => record.id === advance.id);
+    const hasRecoveryHistory = advanceRecoveries.some(recovery => recovery.employee_id === advance.employee_id);
+    setEditingAdvance({
+      ...advance,
+      recovered: fullLedgerRecord?.recovered || 0,
+      lockEmployeeAndDate: hasRecoveryHistory
+    });
+    setModal("advance");
   }
   async function saveAdvanceRecoveries() {
     const changed = [];
@@ -379,24 +455,51 @@ export default function App() {
     <main className="main">
       <header className="topbar"><button className="menu-btn" onClick={() => setMobileNav(true)}><Menu /></button><div className="breadcrumb">Workspace <span>/</span> <b>{page}</b></div><div className="top-right"><span className="mode"><span className={online ? "online" : "offline"} />{online ? "Convex cloud" : "Offline"}</span><button className="bell"><Bell size={18} /></button><div className="avatar">HR</div></div></header>
       <div className="content">
-        <div className="page-head"><div><div className="eyebrow">RESTAURANT OPERATIONS / {page.toUpperCase()}</div><h1>{page === "Overview" ? "Workforce overview" : page}</h1><p>{page === "Overview" ? "Manage your people, attendance and payroll in one place." : `Manage ${page.toLowerCase()} records and workflows.`}</p></div><div className="head-actions">{!isManager && <button className="btn secondary" onClick={downloadExcel}><Download size={16} /> Excel export</button>}{page === "Employees" && !isManager && <button className="btn primary" onClick={() => { setEditing(null); setModal("employee"); }}><Plus size={16} /> Add employee</button>}{page === "Attendance" && <button className="btn primary" onClick={() => setModal("attendance")}><Plus size={16} /> Enter attendance</button>}{page === "Leave" && <button className="btn primary" onClick={() => setModal("leave")}><Plus size={16} /> Add leave</button>}{page === "Advances" && <button className="btn primary" onClick={() => setModal("advance")}><Plus size={16} /> Give advance</button>}</div></div>
+        <div className="page-head"><div><div className="eyebrow">RESTAURANT OPERATIONS / {page.toUpperCase()}</div><h1>{page === "Overview" ? "Workforce overview" : page}</h1><p>{page === "Overview" ? "Manage your people, attendance and payroll in one place." : `Manage ${page.toLowerCase()} records and workflows.`}</p></div><div className="head-actions">{!isManager && <button className="btn secondary" onClick={downloadExcel}><Download size={16} /> Excel export</button>}{page === "Employees" && !isManager && <button className="btn primary" onClick={() => { setEditing(null); setModal("employee"); }}><Plus size={16} /> Add employee</button>}{page === "Attendance" && <button className="btn primary" onClick={() => setModal("attendance")}><Plus size={16} /> Enter attendance</button>}{page === "Leave" && <button className="btn primary" onClick={() => setModal("leave")}><Plus size={16} /> Add leave</button>}{page === "Advances" && <button className="btn primary" onClick={() => { setEditingAdvance(null); setModal("advance"); }}><Plus size={16} /> Give advance</button>}</div></div>
         {notice && <div className="notice"><AlertCircle size={16} /><span>{notice}</span><button onClick={() => setNotice("")}>×</button></div>}
         {page === "Attendance" && <AttendanceCalendar employees={employees} attendance={attendance} selectedDate={date} onSelectDate={setDate} />}
         {page === "Overview" && <><div className="stats">
           <Stat label="Active employees" value={employees.filter(e => e.status === "active").length} icon={Users} foot="Employee register" />
-          <Stat label="Morning present" value={morningStats.present} icon={CalendarCheck} foot={`${date} attendance`} />
-          <Stat label="Evening present" value={eveningStats.present} icon={Clock3} foot={`${date} attendance`} />
+          <Stat label="Present today" value={dailyAttendance.present} icon={CalendarCheck} foot={`${date} attendance`} />
+          <Stat label="Absent / unpaid" value={dailyAttendance.absent} icon={Clock3} foot={`${date} attendance`} />
           {!isManager && <Stat label="Monthly net payroll" value={money(payroll.reduce((s, p) => s + p.netPay, 0))} icon={Wallet} foot={month} />}
         </div>
-          <div className="shift-dashboard-controls"><div><div className="eyebrow">ATTENDANCE SNAPSHOT</div><h2>Shift attendance</h2><p>Separate daily summaries for morning and evening.</p></div><label className="field">Work date<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label></div>
+          <div className="shift-dashboard-controls"><div><div className="eyebrow">ATTENDANCE SNAPSHOT</div><h2>Daily attendance</h2><p>One attendance status per employee per day.</p></div><label className="field">Work date<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label></div>
           <div className="shift-dashboard-grid">
-            <ShiftDashboardCard title="Morning shift" hours="7:30 AM–11:00 AM" stats={morningStats} onOpen={() => setPage("Attendance")} />
-            <ShiftDashboardCard title="Evening shift" hours="4:30 PM–9:00 PM" stats={eveningStats} onOpen={() => setPage("Attendance")} />
+            <DailyAttendanceCard stats={dailyAttendance} onOpen={() => setPage("Attendance")} />
           </div>
           {!isManager && <section className="panel"><PanelHead title="Payroll preview" sub="Calendar-day salary calculation" /><div className="payroll-total">{money(payroll.reduce((s, p) => s + p.netPay, 0))}</div><p className="muted">Estimated net pay for {month}. Review approved attendance and deductions before approval.</p><button className="link-btn" onClick={() => setPage("Payroll")}>Review payroll →</button></section>}
           <section className="panel"><PanelHead title="Employee directory" sub="Recently added employee records" /><EmployeeTable rows={employees.slice(0, 5)} showSalary={!isManager} onEdit={isManager ? undefined : e => { setEditing(e); setModal("employee"); }} /></section></>}
         {page === "Employees" && <section className="panel"><PanelHead title="Employee master" sub={isManager ? "Employee directory" : "Employee profiles and monthly gross salary"} /><div className="table-tools"><div className="search"><Search size={16} /><input placeholder="Search name, ID, department…" value={search} onChange={e => setSearch(e.target.value)} /></div><span>{filteredEmployees.length} employees</span></div><EmployeeTable rows={filteredEmployees} showSalary={!isManager} onEdit={isManager ? undefined : e => { setEditing(e); setModal("employee"); }} /></section>}
-        {page === "Attendance" && <section className="panel"><PanelHead title="Daily attendance register" sub="Record attendance independently for the morning and evening shifts" /><div className="table-tools"><input type="date" value={date} onChange={e => setDate(e.target.value)} /><span>Morning {morningAttendanceCount}/{employees.length} · Evening {eveningAttendanceCount}/{employees.length}</span></div><div className="table-wrap"><table><thead><tr><th>EMPLOYEE</th><th>MORNING STATUS</th><th>MORNING IN</th><th>MORNING OUT</th><th>EVENING STATUS</th><th>EVENING IN</th><th>EVENING OUT</th><th>NOTES</th><th></th></tr></thead><tbody>{employees.map(e => { const a = attendance.find(x => x.employee_id === e.id && x.work_date === date); const hasShiftStatuses = Boolean(a?.morning_status || a?.evening_status); const morningStatus = a?.morning_status || (hasShiftStatuses ? null : a?.status); const eveningStatus = a?.evening_status || (hasShiftStatuses ? null : a?.status); return <tr key={e.id}><td><Person e={e} /></td><td><span className={`pill ${morningStatus || "pending"}`}>{morningStatus?.replace("_", " ") || "Not entered"}</span></td><td>{a?.check_in || "—"}</td><td>{a?.check_out || "—"}</td><td><span className={`pill ${eveningStatus || "pending"}`}>{eveningStatus?.replace("_", " ") || "Not entered"}</span></td><td>{a?.evening_check_in || "—"}</td><td>{a?.evening_check_out || "—"}</td><td>{a?.notes || "—"}</td><td><button className="edit-btn" onClick={() => setModal("attendance")}>Edit</button></td></tr> })}</tbody></table></div></section>}
+        {page === "Attendance" && <section className="panel">
+          <PanelHead title="Daily attendance register" sub="Record one attendance status per employee for the selected date." />
+          <div className="table-tools">
+            <label className="field">Work date<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
+            <label className="field">Department
+              <select value={attendanceDepartment} onChange={e => setAttendanceDepartment(e.target.value)}>
+                <option value="">All departments</option>
+                {attendanceDepartmentOptions.map(department => <option value={department} key={department}>{department}</option>)}
+                {employees.some(employee => !employee.department?.trim()) && <option value="__unassigned__">Unassigned</option>}
+              </select>
+            </label>
+            <span>{dailyRegisterStats.recorded}/{dailyRegisterEmployees.length} employees marked</span>
+          </div>
+          <div className="table-wrap"><table>
+            <thead><tr><th>EMPLOYEE</th><th>DEPARTMENT</th><th>STATUS</th><th>CHECK-IN</th><th>CHECK-OUT</th><th>NOTES</th><th></th></tr></thead>
+            <tbody>{dailyRegisterEmployees.map(employee => {
+              const record = attendance.find(item => item.employee_id === employee.id && item.work_date === date);
+              const status = getAttendanceDayStatus(record);
+              return <tr key={employee.id}>
+                <td><Person e={employee} /></td><td>{employee.department || "—"}</td>
+                <td><span className={`pill ${status || "pending"}`}>{attendanceStatusLabel(status)}</span></td>
+                <td>{record?.check_in || record?.morning_check_in || "—"}</td>
+                <td>{record?.check_out || record?.evening_check_out || "—"}</td>
+                <td>{record?.notes || "—"}</td>
+                <td><button className="edit-btn" onClick={() => setModal("attendance")}>Edit</button></td>
+              </tr>;
+            })}</tbody>
+          </table>{!dailyRegisterEmployees.length && <div className="empty">No employees found in this department.</div>}</div>
+        </section>}
         {page === "Leave" && <section className="panel"><PanelHead title="Leave register" sub="Review paid and unpaid leave requests" /><div className="table-wrap"><table><thead><tr><th>EMPLOYEE</th><th>TYPE</th><th>DATES</th><th>DAYS</th><th>PAID</th><th>STATUS / ACTION</th></tr></thead><tbody>{leaves.map(l => <tr key={l.id}><td>{l.employee_name}</td><td>{l.leave_type}</td><td>{l.start_date} – {l.end_date}</td><td>{l.day_count}</td><td>{l.paid ? "Yes" : "No"}</td><td>{l.status === "pending" ? <div className="actions"><button className="tiny approve" onClick={() => updateLeave(l.id, "approved")}>Approve</button><button className="tiny reject" onClick={() => updateLeave(l.id, "rejected")}>Reject</button></div> : <span className={`pill ${l.status}`}>{l.status}</span>}</td></tr>)}</tbody></table>{!leaves.length && <div className="empty">No leave records yet.</div>}</div></section>}
         {page === "Advances" && <>
           <div className="table-tools advance-period"><label>Balance through <input type="month" value={month} onChange={e => changePayrollMonth(e.target.value)} /></label><button className="btn secondary" onClick={() => setPage("Payroll")}>Set payroll recovery →</button></div>
@@ -405,7 +508,7 @@ export default function App() {
             <Stat label="Recovered" value={money(totalAdvanceRecovered)} icon={CheckCircle2} foot={`Payroll recoveries through ${month}`} />
             <Stat label="Outstanding" value={money(totalAdvanceBalance)} icon={ClipboardList} foot={`Balance through ${month}`} />
           </div>
-          <section className="panel"><PanelHead title="Employee advance register" sub="Recoveries saved in Payroll reduce each employee's outstanding balance." /><div className="table-wrap"><table><thead><tr><th>EMPLOYEE</th><th>ISSUE DATE</th><th>ADVANCE</th><th>RECOVERED</th><th>OUTSTANDING</th><th>NOTES</th></tr></thead><tbody>{advanceLedger.map(advance => <tr key={advance.id}><td>{advance.employee_name}</td><td>{advance.issue_date}</td><td>{money(advance.amount)}</td><td>{money(advance.recovered)}</td><td><b>{money(advance.balance)}</b></td><td>{advance.notes || "—"}</td></tr>)}</tbody></table>{!advanceLedger.length && <div className="empty">No advances recorded through this month.</div>}</div></section>
+          <section className="panel"><PanelHead title="Employee advance register" sub="Recoveries saved in Payroll reduce each employee's outstanding balance." /><div className="table-wrap"><table><thead><tr><th>EMPLOYEE</th><th>ISSUE DATE</th><th>ADVANCE</th><th>RECOVERED</th><th>OUTSTANDING</th><th>NOTES</th><th></th></tr></thead><tbody>{advanceLedger.map(advance => <tr key={advance.id}><td>{advance.employee_name}</td><td>{advance.issue_date}</td><td>{money(advance.amount)}</td><td>{money(advance.recovered)}</td><td><b>{money(advance.balance)}</b></td><td>{advance.notes || "—"}</td><td><button type="button" className="edit-btn" aria-label={`Edit advance for ${advance.employee_name} dated ${advance.issue_date}`} onClick={() => editAdvance(advance)}><Pencil size={14} /></button></td></tr>)}</tbody></table>{!advanceLedger.length && <div className="empty">No advances recorded through this month.</div>}</div></section>
         </>}
         {page === "Payroll" && <>
           <section className="panel payroll-controls">
@@ -417,8 +520,25 @@ export default function App() {
           <div className="stats"><Stat label="Gross earnings" value={money(payroll.reduce((s, p) => s + p.grossEarnings, 0))} icon={Wallet} foot="Before deductions" /><Stat label="LOP deductions" value={money(payroll.reduce((s, p) => s + p.lopDeduction, 0))} icon={ClipboardList} foot="Approved unpaid days only" /><Stat label="Net payable" value={money(payroll.reduce((s, p) => s + p.netPay, 0))} icon={CheckCircle2} foot="Draft calculation" /><Stat label="Employees" value={payroll.length} icon={Users} foot="Active employees" /></div>
           <section className="panel">
             <PanelHead title="Monthly payroll register" sub="Enter each employee's recovery and select Save recoveries to deduct it from this month's payroll preview." />
-            <div className="table-wrap"><table><thead><tr><th>EMPLOYEE</th><th>MONTHLY GROSS</th><th>CALENDAR DAYS</th><th>UNPAID DAYS</th><th>LOP DEDUCTION</th><th>ADVANCE AMOUNT</th><th>ADVANCE RECOVERY</th><th>NET PAY</th></tr></thead><tbody>{payroll.map(p => <tr key={p.id}><td><Person e={p} /></td><td>{money(p.monthlyGross)}</td><td>{p.calendarDays}</td><td>{p.unpaidDays}</td><td className="negative">{money(p.lopDeduction)}</td><td><div className="payroll-advance-amount"><b>{money(p.advanceAmount)}</b><small>Outstanding: {money(p.advanceOutstanding)}</small></div></td><td><label className="recovery-input"><input aria-label={`Advance recovery for ${p.first_name} ${p.last_name || ""}`} type="number" min="0" max={p.maxAdvanceRecovery} step=".01" value={Object.prototype.hasOwnProperty.call(recoveryDrafts, p.id) ? recoveryDrafts[p.id] : p.advanceRecovery} onChange={e => setRecoveryDrafts(old => ({ ...old, [p.id]: e.target.value }))} /><small>Maximum this month: {money(p.maxAdvanceRecovery)}</small>{p.advanceRecovery > p.maxAdvanceRecovery && <small className="negative">Saved amount exceeds current limit. Update and save.</small>}</label></td><td><b>{money(p.netPay)}</b></td></tr>)}</tbody></table></div>
-            <div className="warning">Payroll is a draft preview. Recoveries are recorded per employee and month, but this starter does not finalize payroll, calculate statutory deductions, generate payslips, or execute payments.</div>
+            <div className="table-wrap"><table><thead><tr><th>EMPLOYEE</th><th>MONTHLY GROSS</th><th>CALENDAR DAYS</th><th>UNPAID DAYS</th><th>LOP DEDUCTION</th><th>ADVANCE AMOUNT</th><th>ADVANCE RECOVERY</th><th>NET PAY</th><th>PAYMENT METHOD</th><th>PAYMENT STATUS</th><th>ACTION</th></tr></thead><tbody>{payroll.map(p => {
+              const payment = payrollPaymentsByEmployee.get(p.id);
+              const isPaid = payment?.status === "paid";
+              const methodDraftKey = `${month}:${p.id}`;
+              const selectedMethod = isPaid
+                ? payment.payment_method || ""
+                : paymentMethodDrafts[methodDraftKey] || "";
+              return <tr key={p.id}><td><Person e={p} /></td><td>{money(p.monthlyGross)}</td><td>{p.calendarDays}</td><td>{p.unpaidDays}</td><td className="negative">{money(p.lopDeduction)}</td><td><div className="payroll-advance-amount"><b>{money(p.advanceAmount)}</b><small>Outstanding: {money(p.advanceOutstanding)}</small></div></td><td><label className="recovery-input"><input aria-label={`Advance recovery for ${p.first_name} ${p.last_name || ""}`} type="number" min="0" max={p.maxAdvanceRecovery} step=".01" value={Object.prototype.hasOwnProperty.call(recoveryDrafts, p.id) ? recoveryDrafts[p.id] : p.advanceRecovery} onChange={e => setRecoveryDrafts(old => ({ ...old, [p.id]: e.target.value }))} /><small>Maximum this month: {money(p.maxAdvanceRecovery)}</small>{p.advanceRecovery > p.maxAdvanceRecovery && <small className="negative">Saved amount exceeds current limit. Update and save.</small>}</label></td><td><b>{money(p.netPay)}</b></td><td><select aria-label={`Payment method for ${p.first_name} ${p.last_name || ""}`} value={selectedMethod} disabled={payrollPaymentRows === undefined || busy} onChange={e => {
+                if (isPaid) {
+                  void setPayrollPayment(p, "paid", e.target.value);
+                } else {
+                  setPaymentMethodDrafts(old => ({ ...old, [methodDraftKey]: e.target.value }));
+                }
+              }}>
+                {(!isPaid || !payment.payment_method) && <option value="">Select method</option>}
+                <option value="cash">Cash</option><option value="online">Online</option>
+              </select></td><td><span className={`pill ${isPaid ? "approved" : "pending"}`}>{payrollPaymentRows === undefined ? "Loading" : isPaid ? `Paid ${payment.payment_date}` : "Unpaid"}</span></td><td><button type="button" className={`tiny ${isPaid ? "reject" : "approve"}`} disabled={payrollPaymentRows === undefined || busy || (!isPaid && !selectedMethod)} onClick={() => setPayrollPayment(p, isPaid ? "unpaid" : "paid", isPaid ? null : selectedMethod)}>{isPaid ? "Mark unpaid" : "Mark paid"}</button></td></tr>;
+            })}</tbody></table></div>
+            <div className="warning">Choose Cash or Online before marking an employee paid. The method and current date are recorded; no transfer is initiated. Payroll remains a draft preview and does not calculate statutory deductions or generate payslips.</div>
           </section>
           <section className="panel">
             <div className="history-panel-head">
@@ -450,13 +570,14 @@ export default function App() {
       <Field label="Notes"><input name="notes" defaultValue={editingHistory?.notes || ""} placeholder="Optional" /></Field>
       <div className="modal-actions"><button type="button" className="btn secondary" onClick={() => { setModal(""); setEditingHistory(null); }}>Cancel</button><button className="btn primary"><Save size={15} /> Save historical payroll</button></div>
     </form></Modal>}
-    {modal === "advance" && <Modal title="Give employee advance" close={() => setModal("")}><form onSubmit={saveAdvance} className="form-grid">
+    {modal === "advance" && <Modal title={editingAdvance ? "Edit employee advance" : "Give employee advance"} close={() => { setModal(""); setEditingAdvance(null); }}><form onSubmit={saveAdvance} className="form-grid">
       {employees.length ? <>
-        <Field label="Employee" required><select name="employee_id" required defaultValue=""><option value="" disabled>Select employee</option>{employees.map(employee => <option value={employee.id} key={employee.id}>{employee.employee_code} — {employee.first_name} {employee.last_name || ""}</option>)}</select></Field>
-        <Field label="Advance amount (₹)" required><input name="amount" type="number" min=".01" step=".01" required /></Field>
-        <Field label="Date given" required><input name="issue_date" type="date" required defaultValue={today()} /></Field>
-        <Field label="Notes"><input name="notes" placeholder="Optional reason or reference" /></Field>
-        <div className="modal-actions"><button type="button" className="btn secondary" onClick={() => setModal("")}>Cancel</button><button className="btn primary"><Save size={15} /> Save advance</button></div>
+        <Field label="Employee" required><select name="employee_id" required defaultValue={editingAdvance?.employee_id || ""} disabled={editingAdvance?.lockEmployeeAndDate}><option value="" disabled>Select employee</option>{employees.map(employee => <option value={employee.id} key={employee.id}>{employee.employee_code} — {employee.first_name} {employee.last_name || ""}</option>)}</select></Field>
+        <Field label="Advance amount (₹)" required><input name="amount" type="number" min={Number(editingAdvance?.recovered || 0) || ".01"} step=".01" required defaultValue={editingAdvance?.amount ?? ""} /></Field>
+        <Field label="Date given" required><input name="issue_date" type="date" required defaultValue={editingAdvance?.issue_date || today()} disabled={editingAdvance?.lockEmployeeAndDate} /></Field>
+        <Field label="Notes"><input name="notes" placeholder="Optional reason or reference" defaultValue={editingAdvance?.notes || ""} /></Field>
+        {editingAdvance?.lockEmployeeAndDate && <p className="attendance-save-hint">Payroll recovery history exists for this employee, so the employee and issue date are locked. The amount cannot be less than {money(editingAdvance.recovered)} already recovered.</p>}
+        <div className="modal-actions"><button type="button" className="btn secondary" onClick={() => { setModal(""); setEditingAdvance(null); }}>Cancel</button><button className="btn primary"><Save size={15} /> {editingAdvance ? "Save changes" : "Save advance"}</button></div>
       </> : <><div className="empty">Add an employee before recording an advance.</div><div className="modal-actions"><button type="button" className="btn secondary" onClick={() => setModal("")}>Close</button></div></>}
     </form></Modal>}
     {modal === "employee" && <Modal title={editing ? "Edit employee" : "Add employee"} close={() => { setModal(""); setEditing(null); }}><form onSubmit={saveEmployee} className="form-grid">
@@ -473,7 +594,7 @@ export default function App() {
       <div className="modal-actions"><button type="button" className="btn secondary" onClick={() => setModal("")}>Cancel</button><button className="btn primary"><Save size={15} /> Save employee</button></div>
     </form></Modal>}
     {modal === "attendance" && <Modal title="Enter attendance" className="attendance-modal" close={() => setModal("")}>
-      <AttendanceForm employees={employees} attendance={attendance} date={date} onSave={saveAttendance} onCancel={() => setModal("")} />
+      <AttendanceForm employees={employees} attendance={attendance} date={date} initialDepartment={attendanceDepartment} onSave={saveAttendance} onCancel={() => setModal("")} />
     </Modal>}
     {modal === "leave" && <Modal title="Record leave" close={() => setModal("")}><form onSubmit={saveLeave} className="form-grid">
       <Field label="Employee" required><select name="employee_id" required>{employees.map(e => <option value={e.id} key={e.id}>{e.employee_code} — {e.first_name} {e.last_name}</option>)}</select></Field>
@@ -535,9 +656,8 @@ function AccountPending({ signOut }) {
   return <div className="loading"><div><h2>Account awaiting setup</h2><p>Your account has no active branch and role yet. Ask the workspace owner to assign them in the Convex dashboard.</p><button className="btn secondary" onClick={signOut}>Sign out</button></div></div>;
 }
 function Stat({ label, value, icon: Icon, foot }) { return <div className="stat"><div className="stat-head"><span>{label}</span><i><Icon size={18} /></i></div><strong>{value}</strong><small>{foot}</small></div> }
-function shiftAttendanceStats(records, employeeCount, shift) {
-  const statusKey = `${shift}_status`;
-  const statuses = records.map(record => record[statusKey] || (!record.morning_status && !record.evening_status ? record.status : null)).filter(Boolean);
+function attendanceStats(records, employeeCount) {
+  const statuses = records.map(getAttendanceDayStatus).filter(Boolean);
   const absent = statuses.filter(status => status === "absent" || status === "unpaid_leave").length;
   return {
     present: statuses.filter(status => status === "present").length,
@@ -567,29 +687,28 @@ function AttendanceCalendar({ employees, attendance, selectedDate, onSelectDate 
 
   const visibleCalendarDays = selectedEmployee
     ? calendar.days.filter(day => matchesAttendanceFilter(
-      getShiftAttendanceStatuses(recordFor(selectedEmployee, day)),
+      getAttendanceDayStatus(recordFor(selectedEmployee, day)),
       attendanceFilter
     ))
     : [];
   const selectedCalendarDate = visibleCalendarDays.includes(selectedDate) ? selectedDate : "";
-  const selectedDayStatuses = selectedEmployee && selectedCalendarDate
-    ? getShiftAttendanceStatuses(recordFor(selectedEmployee, selectedCalendarDate))
+  const selectedDayStatus = selectedEmployee && selectedCalendarDate
+    ? getAttendanceDayStatus(recordFor(selectedEmployee, selectedCalendarDate))
     : null;
 
-  function dayButton(day, statuses, className = "") {
-    const morningLabel = attendanceStatusLabel(statuses.morning);
-    const eveningLabel = attendanceStatusLabel(statuses.evening);
+  function dayButton(day, status, className = "") {
+    const statusLabel = attendanceStatusLabel(status);
     return <button
       type="button"
       className={className}
-      title={`${day}: Morning ${morningLabel}; evening ${eveningLabel}`}
-      aria-label={`${day}: morning ${morningLabel}, evening ${eveningLabel}`}
+      title={`${day}: ${statusLabel}`}
+      aria-label={`${day}: ${statusLabel}`}
       onClick={() => onSelectDate(day)}
-    >{shortAttendanceStatus(statuses.morning)}<span>/</span>{shortAttendanceStatus(statuses.evening)}</button>;
+    >{shortAttendanceStatus(status)}</button>;
   }
 
   return <section className="panel attendance-calendar-panel">
-    <PanelHead title={view === "history" ? "Attendance history" : "Monthly attendance calendar"} sub={view === "history" ? "Browse all recorded attendance, newest first." : "Review an employee’s shifts or compare the whole team. Select a date to view the daily register below."} />
+    <PanelHead title={view === "history" ? "Attendance history" : "Monthly attendance calendar"} sub={view === "history" ? "Browse all recorded attendance, newest first." : "Review each employee’s daily attendance or compare the whole team. Select a date to view the daily register below."} />
     <div className="attendance-calendar-toolbar">
       {view !== "history" && <label className="field">Month<input type="month" value={month} onChange={event => setMonth(event.target.value)} /></label>}
       <div className="attendance-calendar-tabs" role="group" aria-label="Calendar view">
@@ -621,26 +740,25 @@ function AttendanceCalendar({ employees, attendance, selectedDate, onSelectDate 
             <option value="not_entered">Not entered</option>
           </select>
         </label>
-        {selectedDayStatuses && <div className="attendance-day-summary" aria-live="polite">
+        {selectedDayStatus !== null && <div className="attendance-day-summary" aria-live="polite">
           <strong>{selectedCalendarDate}</strong>
-          <span>Morning: {attendanceStatusLabel(selectedDayStatuses.morning)}</span>
-          <span>Evening: {attendanceStatusLabel(selectedDayStatuses.evening)}</span>
+          <span>Status: {attendanceStatusLabel(selectedDayStatus)}</span>
         </div>}
       </div>
-      <p className="attendance-calendar-legend">Choose a day to view its morning and evening attendance. Selecting a day also opens it in the daily register below.</p>
+      <p className="attendance-calendar-legend">Choose a day to view its attendance status. Selecting a day also opens it in the daily register below.</p>
     </> : <div className="table-wrap attendance-team-wrap">
       <table className="attendance-team-table">
         <thead><tr><th>EMPLOYEE</th>{calendar.days.map(day => <th key={day}><button type="button" onClick={() => onSelectDate(day)} aria-label={`View ${day} in daily register`}>{Number(day.slice(-2))}</button></th>)}</tr></thead>
         <tbody>{employees.map(employee => <tr key={employee.id}>
           <td><Person e={employee} /></td>
           {calendar.days.map(day => {
-            const statuses = getShiftAttendanceStatuses(recordFor(employee, day));
-            const tone = attendanceDayTone(statuses);
-            return <td key={day}>{dayButton(day, statuses, `attendance-team-day tone-${tone} ${selectedDate === day ? "selected" : ""}`)}</td>;
+            const status = getAttendanceDayStatus(recordFor(employee, day));
+            const tone = attendanceDayTone(status);
+            return <td key={day}>{dayButton(day, status, `attendance-team-day tone-${tone} ${selectedDate === day ? "selected" : ""}`)}</td>;
           })}
         </tr>)}</tbody>
       </table>
-      <p className="attendance-calendar-legend">Each cell shows morning/evening status. Select any cell to open that date in the daily register.</p>
+      <p className="attendance-calendar-legend">Each cell shows one daily attendance status. Select any cell to open that date in the daily register.</p>
     </div>}
   </section>;
 }
@@ -658,19 +776,24 @@ function AttendanceHistory({ employees, employeeId }) {
       <div className="table-tools attendance-history-summary"><span>{results.length} attendance records loaded{status === "Exhausted" ? " — entire history shown" : ""}</span></div>
       <div className="table-wrap">
         <table className="attendance-history-table">
-          <thead><tr><th>DATE</th><th>EMPLOYEE</th><th>MORNING</th><th>MORNING IN</th><th>MORNING OUT</th><th>EVENING</th><th>EVENING IN</th><th>EVENING OUT</th><th>NOTES</th></tr></thead>
+          <thead><tr><th>DATE</th><th>EMPLOYEE</th><th>STATUS</th><th>CHECK-IN</th><th>CHECK-OUT</th><th>LEGACY SHIFT DETAILS</th><th>NOTES</th></tr></thead>
           <tbody>{results.map(record => {
-            const statuses = getShiftAttendanceStatuses(record);
+            const dayStatus = getAttendanceDayStatus(record);
+            const shiftStatuses = getShiftAttendanceStatuses(record);
+            const legacyDetails = record.morning_status || record.evening_status
+              ? [
+                shiftStatuses.morning && `Morning: ${attendanceStatusLabel(shiftStatuses.morning)}`,
+                shiftStatuses.evening && `Evening: ${attendanceStatusLabel(shiftStatuses.evening)}${record.evening_check_in || record.evening_check_out ? ` (${record.evening_check_in || "—"}–${record.evening_check_out || "—"})` : ""}`
+              ].filter(Boolean).join(" · ")
+              : "";
             const employee = employeesById.get(record.employee_id);
             return <tr key={record.id}>
               <td>{record.work_date}</td>
               <td>{employee ? <Person e={employee} /> : <div className="person"><div className="avatar small">?</div><div><b>{record.employee_name || "Former employee"}</b><small>{record.employee_code}</small></div></div>}</td>
-              <td><span className={`pill ${statuses.morning || "pending"}`}>{attendanceStatusLabel(statuses.morning)}</span></td>
-              <td>{record.check_in || "—"}</td>
-              <td>{record.check_out || "—"}</td>
-              <td><span className={`pill ${statuses.evening || "pending"}`}>{attendanceStatusLabel(statuses.evening)}</span></td>
-              <td>{record.evening_check_in || "—"}</td>
-              <td>{record.evening_check_out || "—"}</td>
+              <td><span className={`pill ${dayStatus || "pending"}`}>{attendanceStatusLabel(dayStatus)}</span></td>
+              <td>{record.check_in || record.morning_check_in || "—"}</td>
+              <td>{record.check_out || record.evening_check_out || "—"}</td>
+              <td>{legacyDetails || "—"}</td>
               <td>{record.notes || "—"}</td>
             </tr>;
           })}</tbody>
@@ -681,9 +804,9 @@ function AttendanceHistory({ employees, employeeId }) {
     </>}
   </>;
 }
-function ShiftDashboardCard({ title, hours, stats, onOpen }) {
+function DailyAttendanceCard({ stats, onOpen }) {
   return <section className="panel shift-dashboard-card">
-    <div className="shift-dashboard-card-head"><div><h2>{title}</h2><p>{hours}</p></div><CalendarCheck size={18} /></div>
+    <div className="shift-dashboard-card-head"><div><h2>Attendance for the day</h2><p>One status for each employee.</p></div><CalendarCheck size={18} /></div>
     <div className="mini-stats shift-dashboard-stats">
       <div><b>{stats.present}</b><small>Present</small></div>
       <div><b>{stats.absent}</b><small>Absent / unpaid</small></div>
@@ -697,15 +820,9 @@ function PanelHead({ title, sub }) { return <div className="panel-head"><div><h2
 function Person({ e }) { return <div className="person"><div className="avatar small">{initials(e)}</div><div><b>{e.first_name} {e.last_name}</b><small>{e.employee_code}</small></div></div> }
 function EmployeeTable({ rows, onEdit, showSalary = true }) { return <div className="table-wrap"><table><thead><tr><th>EMPLOYEE</th><th>DEPARTMENT</th><th>DESIGNATION</th>{showSalary && <th>MONTHLY GROSS</th>}<th>STATUS</th>{onEdit && <th></th>}</tr></thead><tbody>{rows.map(e => <tr key={e.id}><td><Person e={e} /></td><td>{e.department}</td><td>{e.designation}</td>{showSalary && <td>{money(e.monthly_gross)}</td>}<td><span className={`pill ${e.status}`}>{e.status}</span></td>{onEdit && <td><button className="edit-btn" onClick={() => onEdit(e)}><Pencil size={14} /></button></td>}</tr>)}</tbody></table>{!rows.length && <div className="empty">No employee records found.</div>}</div> }
 function Modal({ title, close, children, className = "" }) { return <div className="backdrop" onMouseDown={close}><div className={`modal ${className}`} onMouseDown={e => e.stopPropagation()}><div className="modal-head"><h2>{title}</h2><button className="close-btn" onClick={close}><X /></button></div>{children}</div></div> }
-function AttendanceForm({ employees, attendance, date, onSave, onCancel }) {
+function AttendanceForm({ employees, attendance, date, initialDepartment, onSave, onCancel }) {
   const [workDate, setWorkDate] = useState(date);
-  const [selectedDepartment, setSelectedDepartment] = useState("");
-  const shifts = [
-    { key: "morning", label: "Morning shift", hours: "7:30 AM–11:00 AM", status: "morning_status", checkIn: "morning_check_in", checkOut: "morning_check_out" },
-    { key: "evening", label: "Evening shift", hours: "4:30 PM–9:00 PM", status: "evening_status", checkIn: "evening_check_in", checkOut: "evening_check_out" }
-  ];
-  const [selectedShiftKey, setSelectedShiftKey] = useState("morning");
-  const selectedShift = shifts.find(shift => shift.key === selectedShiftKey);
+  const [selectedDepartment, setSelectedDepartment] = useState(initialDepartment);
   const departmentOptions = [...new Set(employees.map(employee => employee.department?.trim()).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b));
   const visibleEmployees = employees.filter(employee => {
@@ -715,14 +832,10 @@ function AttendanceForm({ employees, attendance, date, onSave, onCancel }) {
   });
   const buildEntries = selectedDate => Object.fromEntries(employees.map(employee => {
     const record = attendance.find(item => item.employee_id === employee.id && item.work_date === selectedDate);
-    const legacyStatus = record && !record.morning_status && !record.evening_status ? record.status || "" : "";
     return [employee.id, {
-      morning_status: record?.morning_status || legacyStatus,
-      evening_status: record?.evening_status || legacyStatus,
-      morning_check_in: record?.check_in || "07:30",
-      morning_check_out: record?.check_out || "11:00",
-      evening_check_in: record?.evening_check_in || "16:30",
-      evening_check_out: record?.evening_check_out || "21:00",
+      status: getAttendanceDayStatus(record),
+      check_in: record?.check_in || record?.morning_check_in || record?.evening_check_in || "",
+      check_out: record?.check_out || record?.evening_check_out || record?.morning_check_out || "",
       notes: record?.notes || ""
     }];
   }));
@@ -732,32 +845,27 @@ function AttendanceForm({ employees, attendance, date, onSave, onCancel }) {
     setEntries(current => ({ ...current, [employeeId]: { ...current[employeeId], [field]: value } }));
     setError("");
   }
-  function markAllPresent(shift) {
+  function markAllPresent() {
     setEntries(current => ({
       ...current,
       ...Object.fromEntries(visibleEmployees.map(employee => [
         employee.id,
-        { ...current[employee.id], [shift.status]: "present" }
+        { ...current[employee.id], status: "present" }
       ]))
     }));
     setError("");
   }
-  function saveShift(shift) {
+  function saveDailyAttendance() {
     if (!workDate) { setError("Select a work date before saving attendance."); return; }
-    const marked = visibleEmployees.filter(employee => entries[employee.id]?.[shift.status]);
-    if (!marked.length) { setError(`Select a status for at least one employee in the ${shift.label.toLowerCase()} before saving.`); return; }
+    const marked = visibleEmployees.filter(employee => entries[employee.id]?.status);
+    if (!marked.length) { setError("Select a status for at least one employee before saving."); return; }
     setError("");
-    onSave(entries, workDate, shift, visibleEmployees.map(employee => employee.id));
+    onSave(entries, workDate, visibleEmployees.map(employee => employee.id));
   }
-  const markedCount = visibleEmployees.filter(employee => entries[employee.id]?.[selectedShift.status]).length;
+  const markedCount = visibleEmployees.filter(employee => entries[employee.id]?.status).length;
   return <div>
     <div className="attendance-controls">
       <label className="field">Work date<input type="date" value={workDate} onChange={e => { setWorkDate(e.target.value); setEntries(buildEntries(e.target.value)); setError(""); }} /></label>
-      <label className="field">Shift
-        <select value={selectedShiftKey} onChange={event => setSelectedShiftKey(event.target.value)}>
-          {shifts.map(shift => <option value={shift.key} key={shift.key}>{shift.label}</option>)}
-        </select>
-      </label>
       <label className="field">Department
         <select value={selectedDepartment} onChange={event => setSelectedDepartment(event.target.value)}>
           <option value="">All departments</option>
@@ -765,22 +873,22 @@ function AttendanceForm({ employees, attendance, date, onSave, onCancel }) {
           {employees.some(employee => !employee.department?.trim()) && <option value="__unassigned__">Unassigned</option>}
         </select>
       </label>
-      <p>{selectedShift.label} · {selectedShift.hours}</p>
+      <p>Mark one daily status for each employee.</p>
     </div>
     {visibleEmployees.length ?
       <>
         <p className="attendance-save-hint">Showing {visibleEmployees.length} of {employees.length} employees.</p>
         <div className="attendance-bulk-actions" aria-label="Bulk attendance actions">
-          <button type="button" className="btn secondary" onClick={() => markAllPresent(selectedShift)}>Mark all present — {selectedShift.label}</button>
+          <button type="button" className="btn secondary" onClick={markAllPresent}>Mark all present</button>
         </div>
-        <div className="attendance-entry-list" aria-label={`${selectedShift.label} employee attendance`}>
+        <div className="attendance-entry-list" aria-label="Daily employee attendance">
           {visibleEmployees.map(employee => {
             const entry = entries[employee.id] || {};
             return <article className="attendance-entry-row" key={employee.id}>
               <div className="attendance-entry-main">
                 <Person e={employee} />
                 <label className="attendance-entry-status">Attendance
-                  <select aria-label={`${selectedShift.label} attendance for ${employee.first_name} ${employee.last_name || ""}`} value={entry[selectedShift.status] || ""} onChange={event => updateEntry(employee.id, selectedShift.status, event.target.value)}>
+                  <select aria-label={`Daily attendance for ${employee.first_name} ${employee.last_name || ""}`} value={entry.status || ""} onChange={event => updateEntry(employee.id, "status", event.target.value)}>
                     <option value="">Not entered</option>
                     <option value="present">Present</option>
                     <option value="absent">Absent</option>
@@ -793,8 +901,8 @@ function AttendanceForm({ employees, attendance, date, onSave, onCancel }) {
                 </label>
               </div>
               <div className="attendance-entry-details">
-                <label>Check-in<input type="time" aria-label={`${selectedShift.label} check-in for ${employee.first_name} ${employee.last_name || ""}`} value={entry[selectedShift.checkIn] || ""} onChange={event => updateEntry(employee.id, selectedShift.checkIn, event.target.value)} /></label>
-                <label>Check-out<input type="time" aria-label={`${selectedShift.label} check-out for ${employee.first_name} ${employee.last_name || ""}`} value={entry[selectedShift.checkOut] || ""} onChange={event => updateEntry(employee.id, selectedShift.checkOut, event.target.value)} /></label>
+                <label>Check-in<input type="time" aria-label={`Check-in for ${employee.first_name} ${employee.last_name || ""}`} value={entry.check_in || ""} onChange={event => updateEntry(employee.id, "check_in", event.target.value)} /></label>
+                <label>Check-out<input type="time" aria-label={`Check-out for ${employee.first_name} ${employee.last_name || ""}`} value={entry.check_out || ""} onChange={event => updateEntry(employee.id, "check_out", event.target.value)} /></label>
                 <label className="attendance-entry-notes">Notes<input type="text" aria-label={`Attendance notes for ${employee.first_name} ${employee.last_name || ""}`} placeholder="Optional" value={entry.notes || ""} onChange={event => updateEntry(employee.id, "notes", event.target.value)} /></label>
               </div>
             </article>;
@@ -803,7 +911,7 @@ function AttendanceForm({ employees, attendance, date, onSave, onCancel }) {
         {error && <div className="warning" role="alert">{error}</div>}
         <p className="attendance-save-hint">Only employees with a selected status are saved. Unmarked employees remain unentered.</p>
         <div className="attendance-save-actions">
-          <button type="button" className="btn primary" onClick={() => saveShift(selectedShift)}><Save size={15} /> Save {selectedShift.label} ({markedCount})</button>
+          <button type="button" className="btn primary" onClick={saveDailyAttendance}><Save size={15} /> Save daily attendance ({markedCount})</button>
         </div>
       </> : <div className="empty">{employees.length ? "No employees found in this department." : "Add employees before entering attendance."}</div>
     }

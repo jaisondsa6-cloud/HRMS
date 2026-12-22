@@ -457,3 +457,75 @@ export const savePayrollHistory = mutation({
     else await ctx.db.insert("payrollHistory", value);
   },
 });
+
+export const getPayrollPayments = query({
+  args: { payroll_month: v.string() },
+  handler: async (ctx, { payroll_month }) => {
+    const { profile } = await requireProfile(ctx, employeeRoles);
+    monthEnd(payroll_month);
+    const records = await ctx.db
+      .query("payrollPayments")
+      .withIndex("by_branch_month", (q) =>
+        q.eq("branchId", profile.branch_id).eq("payroll_month", payroll_month),
+      )
+      .take(maxWorkspaceRows + 1);
+    assertWorkspaceSize(records, "payroll payments");
+    return records.map(({ _id, _creationTime, branchId, ...record }) => record);
+  },
+});
+
+export const setPayrollPaymentStatus = mutation({
+  args: {
+    employee_id: v.string(),
+    employee_code: v.string(),
+    employee_name: v.string(),
+    payroll_month: v.string(),
+    status: v.union(v.literal("paid"), v.literal("unpaid")),
+    payment_date: v.union(v.string(), v.null()),
+    payment_method: v.union(v.literal("cash"), v.literal("online"), v.null()),
+  },
+  handler: async (ctx, args) => {
+    const { profile } = await requireProfile(ctx, employeeRoles);
+    await requireEmployee(ctx, profile.branch_id, args.employee_id);
+    monthEnd(args.payroll_month);
+    if (args.status === "paid") {
+      if (!args.payment_date || !/^\d{4}-\d{2}-\d{2}$/.test(args.payment_date)) {
+        throw new Error("A valid payment date is required when marking payroll paid.");
+      }
+      const parsedPaymentDate = new Date(args.payment_date);
+      if (
+        Number.isNaN(parsedPaymentDate.getTime()) ||
+        parsedPaymentDate.toISOString().slice(0, 10) !== args.payment_date
+      ) {
+        throw new Error("The payment date is invalid.");
+      }
+      if (args.payment_method !== "cash" && args.payment_method !== "online") {
+        throw new Error("Select Cash or Online as the payment method.");
+      }
+    } else if (args.payment_date !== null || args.payment_method !== null) {
+      throw new Error("Unpaid payroll cannot have a payment date or method.");
+    }
+
+    const existing = await ctx.db
+      .query("payrollPayments")
+      .withIndex("by_branch_employee_month", (q) =>
+        q.eq("branchId", profile.branch_id)
+          .eq("employee_id", args.employee_id)
+          .eq("payroll_month", args.payroll_month),
+      )
+      .unique();
+    const { employee_id, employee_code, employee_name, payroll_month, status, payment_date } = args;
+    const value = {
+      branchId: profile.branch_id,
+      employee_id,
+      employee_code,
+      employee_name,
+      payroll_month,
+      status,
+      payment_date,
+      payment_method: status === "paid" ? args.payment_method : undefined,
+    };
+    if (existing) await ctx.db.patch(existing._id, value);
+    else await ctx.db.insert("payrollPayments", value);
+  },
+});

@@ -1,6 +1,8 @@
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
+import { registerCore, sessionIdentity } from "@convex-dev/auth/test";
 import schema from "../convex/schema.ts";
+import { api, components } from "../convex/_generated/api.js";
 import {
   activeProfileForUser,
   assertRoleAllowed,
@@ -11,6 +13,10 @@ import {
 } from "../convex/authz.ts";
 
 const modules = import.meta.glob("../convex/**/*.*s");
+
+if (!process.env.CONVEX_CLOUD_URL) {
+  process.env.CONVEX_CLOUD_URL = "https://happy-animal-123.convex.cloud";
+}
 
 async function seedWorkspace(t) {
   return await t.run(async (ctx) => {
@@ -66,6 +72,40 @@ async function seedWorkspace(t) {
   });
 }
 
+async function seedPayrollOwner(t) {
+  return await t.run(async (ctx) => {
+    const branchId = await ctx.db.insert("branches", {
+      branch_code: "PAY",
+      name: "Payroll Branch",
+      timezone: "Asia/Kolkata",
+      is_active: true,
+    });
+    const userId = await ctx.db.insert("users", {});
+    await ctx.db.insert("hrProfiles", {
+      authUserId: userId,
+      full_name: "Payroll Owner",
+      role: "owner",
+      branch_id: branchId,
+      is_active: true,
+    });
+    const employeeId = await ctx.db.insert("employees", {
+      id: "payroll-employee",
+      branchId,
+      employee_code: "PAY-001",
+      first_name: "Payroll",
+      last_name: "Employee",
+      phone: "",
+      email: "",
+      department: "Accounts",
+      designation: "Accountant",
+      date_of_joining: "2026-01-01",
+      status: "active",
+      monthly_gross: 30000,
+    });
+    return { userId, employeeId };
+  });
+}
+
 describe("Convex branch and role policies", () => {
   it("limits manager capabilities to the manager role set", () => {
     expect(() => assertRoleAllowed("manager", attendanceRoles)).not.toThrow();
@@ -95,5 +135,59 @@ describe("Convex branch and role policies", () => {
 
     expect(managerRow).not.toHaveProperty("monthly_gross");
     expect(hrRow.monthly_gross).toBe(30000);
+  });
+
+  it("persists monthly payroll payment status and clears the date when unpaid", async () => {
+    const t = convexTest(schema, modules);
+    registerCore(t);
+    const seeded = await seedPayrollOwner(t);
+    const tokens = await t.mutation(components.auth.public._internal_dangerous_signIn, {
+      claims: { method: "test", profile: {} },
+      componentPath: "test",
+      userId: seeded.userId,
+      accessTokenTtlSeconds: 60,
+      refreshInactivityTimeoutSeconds: 60 * 60 * 24,
+      sessionMaxLifetimeSeconds: 60 * 60 * 24 * 30,
+    });
+    const asOwner = t.withIdentity(sessionIdentity(tokens));
+    const payment = {
+      employee_id: "payroll-employee",
+      employee_code: "PAY-001",
+      employee_name: "Payroll Employee",
+      payroll_month: "2026-12-01",
+      status: "paid",
+      payment_date: "2026-12-22",
+      payment_method: "cash",
+    };
+
+    await expect(
+      asOwner.mutation(api.hrms.setPayrollPaymentStatus, {
+        ...payment,
+        payment_method: null,
+      }),
+    ).rejects.toThrow(/Select Cash or Online/);
+
+    await asOwner.mutation(api.hrms.setPayrollPaymentStatus, payment);
+    await expect(
+      asOwner.query(api.hrms.getPayrollPayments, { payroll_month: "2026-12-01" }),
+    ).resolves.toMatchObject([{ employee_id: "payroll-employee", status: "paid", payment_date: "2026-12-22", payment_method: "cash" }]);
+
+    await asOwner.mutation(api.hrms.setPayrollPaymentStatus, {
+      ...payment,
+      payment_method: "online",
+    });
+    await expect(
+      asOwner.query(api.hrms.getPayrollPayments, { payroll_month: "2026-12-01" }),
+    ).resolves.toMatchObject([{ employee_id: "payroll-employee", status: "paid", payment_date: "2026-12-22", payment_method: "online" }]);
+
+    await asOwner.mutation(api.hrms.setPayrollPaymentStatus, {
+      ...payment,
+      status: "unpaid",
+      payment_date: null,
+      payment_method: null,
+    });
+    const unpaidRows = await asOwner.query(api.hrms.getPayrollPayments, { payroll_month: "2026-12-01" });
+    expect(unpaidRows).toMatchObject([{ employee_id: "payroll-employee", status: "unpaid", payment_date: null }]);
+    expect(unpaidRows[0]).not.toHaveProperty("payment_method");
   });
 });

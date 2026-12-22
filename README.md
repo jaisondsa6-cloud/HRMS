@@ -5,10 +5,10 @@ Dark charcoal + gold React application for a restaurant HR and payroll workflow.
 ## Included modules
 - Overview dashboard
 - Employee master: add, edit, search
-- Roster-based attendance entry with separate morning (7:30 AM–11:00 AM) and evening (4:30 PM–9:00 PM) statuses, monthly employee and team calendars, and paginated all-time attendance history
+- Daily attendance entry with one status per employee per date, department filtering, monthly employee and team calendars, and paginated all-time attendance history
 - Leave register: create, approve, reject
-- Employee advances: record advances, view outstanding balances, and enter monthly payroll recoveries
-- Payroll preview using calendar days in the selected month
+- Employee advances: record and edit advances, view outstanding balances, and enter monthly payroll recoveries. Employee and issue date are locked when payroll recovery history exists for that employee
+- Payroll preview using calendar days in the selected month, with a manual paid/unpaid status and payment date per employee
 - Payroll history: enter and edit actual past payroll figures without recalculating the current preview
 - Multi-sheet Excel export: employee master, attendance, leave, advances, recoveries, past payroll history and payroll preview
 - PWA manifest and service worker shell caching
@@ -41,14 +41,16 @@ Convex data requires an internet connection; offline writes are not queued. Set 
 ## Payroll rule
 Daily rate = monthly gross salary / actual calendar days in selected month.
 Loss of pay = daily rate × approved unpaid days.
-Each absent or unpaid shift counts as 0.5 unpaid day; a half-day status within one shift counts as 0.25 day. Older full-day records retain their existing calculation.
+For new daily attendance, absent or unpaid leave counts as one unpaid day, and half day counts as 0.5 day. Existing morning/evening shift records retain their original calculation: each absent or unpaid shift counts as 0.5 day, and a half-day shift counts as 0.25 day.
 Payroll net = gross + approved earnings - LOP - advance recoveries - authorised deductions.
 
 Payroll shows each employee's total advance amount and outstanding balance alongside the monthly recovery. Advance recoveries are entered manually for each employee and payroll month. A saved recovery is included as a payroll deduction and reduces the advance register balance. The recovery cannot exceed the employee's outstanding advance balance or the preview's net pay before advance recovery.
 
+Payroll payment status and method (Cash or Online) are tracked per employee and selected payroll month. Marking an employee paid records the current date and selected method; it does not initiate a bank transfer. The status can be changed back to unpaid.
+
 Past payroll history is stored separately from the current payroll preview. Gross earnings, LOP, advance recovery, other deductions and actual net pay are entered as recorded; changing current attendance or salary does not recalculate those historical values.
 
-The current payroll preview derives unpaid days from morning and evening attendance marked `absent`, `unpaid_leave`, or `half_day`. It does not yet apply paid leave approval reconciliation, weekly-off rosters, effective-dated mid-month salary changes, statutory calculations, or all legal edge cases. Review and approve payroll manually.
+The current payroll preview derives unpaid days from daily attendance marked `absent`, `unpaid_leave`, or `half_day`, while retaining the legacy calculation for older shift records. It does not yet apply paid leave approval reconciliation, weekly-off rosters, effective-dated mid-month salary changes, statutory calculations, or all legal edge cases. Review and approve payroll manually.
 
 ## Important limitations before production
 This is a substantial runnable starter, not a certified production payroll product or a deployed service. Before using real employee records, complete:
@@ -58,7 +60,7 @@ This is a substantial runnable starter, not a certified production payroll produ
 - Salary history and mid-month proration
 - Indian statutory payroll rules as applicable (PF, ESI, Professional Tax, TDS etc.)
 - Server-side payroll generation, approval, locking, correction workflow and audit enforcement
-- Payment register and reconciliation
+- Bank/payment-provider integration and payment reconciliation
 - PDF payslips
 - Automated server-side Excel file storage/synchronisation
 - Deliberate Supabase data export/import with reconciliation (existing data is not migrated)
