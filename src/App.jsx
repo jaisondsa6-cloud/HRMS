@@ -188,8 +188,9 @@ export default function App() {
     setModal(""); setEditing(null);
     setNotice(editing ? "Employee changes saved." : "Employee added.");
   }
-  async function saveAttendance(entries, workDate, shift) {
-    const markedEmployees = employees.filter(employee => entries[employee.id]?.[shift.status]);
+  async function saveAttendance(entries, workDate, shift, employeeIds) {
+    const employeeScope = new Set(employeeIds);
+    const markedEmployees = employees.filter(employee => employeeScope.has(employee.id) && entries[employee.id]?.[shift.status]);
     const records = markedEmployees.map(employee => {
       const existing = attendance.find(item => item.employee_id === employee.id && item.work_date === workDate);
       const entry = entries[employee.id];
@@ -698,12 +699,20 @@ function EmployeeTable({ rows, onEdit, showSalary = true }) { return <div classN
 function Modal({ title, close, children, className = "" }) { return <div className="backdrop" onMouseDown={close}><div className={`modal ${className}`} onMouseDown={e => e.stopPropagation()}><div className="modal-head"><h2>{title}</h2><button className="close-btn" onClick={close}><X /></button></div>{children}</div></div> }
 function AttendanceForm({ employees, attendance, date, onSave, onCancel }) {
   const [workDate, setWorkDate] = useState(date);
+  const [selectedDepartment, setSelectedDepartment] = useState("");
   const shifts = [
     { key: "morning", label: "Morning shift", hours: "7:30 AM–11:00 AM", status: "morning_status", checkIn: "morning_check_in", checkOut: "morning_check_out" },
     { key: "evening", label: "Evening shift", hours: "4:30 PM–9:00 PM", status: "evening_status", checkIn: "evening_check_in", checkOut: "evening_check_out" }
   ];
   const [selectedShiftKey, setSelectedShiftKey] = useState("morning");
   const selectedShift = shifts.find(shift => shift.key === selectedShiftKey);
+  const departmentOptions = [...new Set(employees.map(employee => employee.department?.trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b));
+  const visibleEmployees = employees.filter(employee => {
+    if (!selectedDepartment) return true;
+    if (selectedDepartment === "__unassigned__") return !employee.department?.trim();
+    return employee.department?.trim() === selectedDepartment;
+  });
   const buildEntries = selectedDate => Object.fromEntries(employees.map(employee => {
     const record = attendance.find(item => item.employee_id === employee.id && item.work_date === selectedDate);
     const legacyStatus = record && !record.morning_status && !record.evening_status ? record.status || "" : "";
@@ -726,7 +735,7 @@ function AttendanceForm({ employees, attendance, date, onSave, onCancel }) {
   function markAllPresent(shift) {
     setEntries(current => ({
       ...current,
-      ...Object.fromEntries(employees.map(employee => [
+      ...Object.fromEntries(visibleEmployees.map(employee => [
         employee.id,
         { ...current[employee.id], [shift.status]: "present" }
       ]))
@@ -735,12 +744,12 @@ function AttendanceForm({ employees, attendance, date, onSave, onCancel }) {
   }
   function saveShift(shift) {
     if (!workDate) { setError("Select a work date before saving attendance."); return; }
-    const marked = employees.filter(employee => entries[employee.id]?.[shift.status]);
+    const marked = visibleEmployees.filter(employee => entries[employee.id]?.[shift.status]);
     if (!marked.length) { setError(`Select a status for at least one employee in the ${shift.label.toLowerCase()} before saving.`); return; }
     setError("");
-    onSave(entries, workDate, shift);
+    onSave(entries, workDate, shift, visibleEmployees.map(employee => employee.id));
   }
-  const markedCount = employees.filter(employee => entries[employee.id]?.[selectedShift.status]).length;
+  const markedCount = visibleEmployees.filter(employee => entries[employee.id]?.[selectedShift.status]).length;
   return <div>
     <div className="attendance-controls">
       <label className="field">Work date<input type="date" value={workDate} onChange={e => { setWorkDate(e.target.value); setEntries(buildEntries(e.target.value)); setError(""); }} /></label>
@@ -749,15 +758,23 @@ function AttendanceForm({ employees, attendance, date, onSave, onCancel }) {
           {shifts.map(shift => <option value={shift.key} key={shift.key}>{shift.label}</option>)}
         </select>
       </label>
+      <label className="field">Department
+        <select value={selectedDepartment} onChange={event => setSelectedDepartment(event.target.value)}>
+          <option value="">All departments</option>
+          {departmentOptions.map(department => <option value={department} key={department}>{department}</option>)}
+          {employees.some(employee => !employee.department?.trim()) && <option value="__unassigned__">Unassigned</option>}
+        </select>
+      </label>
       <p>{selectedShift.label} · {selectedShift.hours}</p>
     </div>
-    {employees.length ?
+    {visibleEmployees.length ?
       <>
+        <p className="attendance-save-hint">Showing {visibleEmployees.length} of {employees.length} employees.</p>
         <div className="attendance-bulk-actions" aria-label="Bulk attendance actions">
           <button type="button" className="btn secondary" onClick={() => markAllPresent(selectedShift)}>Mark all present — {selectedShift.label}</button>
         </div>
         <div className="attendance-entry-list" aria-label={`${selectedShift.label} employee attendance`}>
-          {employees.map(employee => {
+          {visibleEmployees.map(employee => {
             const entry = entries[employee.id] || {};
             return <article className="attendance-entry-row" key={employee.id}>
               <div className="attendance-entry-main">
@@ -788,7 +805,7 @@ function AttendanceForm({ employees, attendance, date, onSave, onCancel }) {
         <div className="attendance-save-actions">
           <button type="button" className="btn primary" onClick={() => saveShift(selectedShift)}><Save size={15} /> Save {selectedShift.label} ({markedCount})</button>
         </div>
-      </> : <div className="empty">Add employees before entering attendance.</div>
+      </> : <div className="empty">{employees.length ? "No employees found in this department." : "Add employees before entering attendance."}</div>
     }
     <div className="modal-actions"><button type="button" className="btn secondary" onClick={onCancel}>Close</button></div>
   </div>;
